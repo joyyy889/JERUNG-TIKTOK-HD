@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { access, mkdir, mkdtemp, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { buildHdrEncoding, validateHdrOutput } from './hdr.js';
+import { buildResizeEncoding, resizeDimensions, validateResizeOutput } from './resize.js';
 
 const MAX_INPUT_BYTES = Number(process.env.MAX_INPUT_BYTES || 150 * 1024 * 1024);
 const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg';
@@ -75,12 +76,13 @@ function near(a, b, tolerance) {
   return a == null || b == null || Math.abs(a - b) <= tolerance;
 }
 
-export function validatePreservedProperties(before, after) {
+export function validatePreservedProperties(before, after, dimensions) {
   const a = primaryVideo(before);
   const b = primaryVideo(after);
   if (!a || !b) throw new Error('Input or output has no video stream');
-  if (a.width !== b.width || a.height !== b.height) {
-    throw new Error(`Resolution changed: ${a.width}x${a.height} -> ${b.width}x${b.height}`);
+  const expected = dimensions ?? a;
+  if (expected.width !== b.width || expected.height !== b.height) {
+    throw new Error(`Resolution changed: expected ${expected.width}x${expected.height}, got ${b.width}x${b.height}`);
   }
   const fpsA = parseRate(a.avg_frame_rate) ?? parseRate(a.r_frame_rate);
   const fpsB = parseRate(b.avg_frame_rate) ?? parseRate(b.r_frame_rate);
@@ -282,8 +284,8 @@ async function optimizeHevc(input, output, before) {
   };
 }
 
-export async function optimizeVideo(input, output, { method = 'jerung' } = {}) {
-  if (method !== 'jerung' && method !== 'hdr') throw new Error(`Unknown processing method: ${method}`);
+export async function optimizeVideo(input, output, { method = 'jerung', resolution } = {}) {
+  if (!['jerung', 'hdr', 'resize'].includes(method)) throw new Error(`Unknown processing method: ${method}`);
   const inputPath = path.resolve(input);
   const outputPath = path.resolve(output);
   if (inputPath === outputPath) throw new Error('Input and output paths must be different');
@@ -301,18 +303,22 @@ export async function optimizeVideo(input, output, { method = 'jerung' } = {}) {
   const tempPath = path.join(tempDir, 'output.mp4');
 
   try {
-    if (method === 'hdr') {
+    if (method === 'hdr' || method === 'resize') {
       const source = primaryVideo(before);
-      const bitrate = chooseHevcBitrate(source);
-      const { args, mode, encoder } = buildHdrEncoding(source, bitrate, process.env.JERUNG_HDR_ENCODER);
+      const target = method === 'resize' ? resizeDimensions(source, resolution) : undefined;
+      const bitrate = chooseHevcBitrate({ ...source, ...target });
+      const { args, mode = 'resize', encoder, pixelFormat } = target
+        ? buildResizeEncoding(source, target, bitrate, process.env.JERUNG_RESIZE_ENCODER)
+        : buildHdrEncoding(source, bitrate, process.env.JERUNG_HDR_ENCODER);
       await run(FFMPEG, [
         '-hide_banner', '-y', '-noautorotate', '-i', inputPath,
         '-map', '0:v:0', '-map', '0:a?', '-map_metadata', '0', '-map_chapters', '0',
         ...args, tempPath
       ]);
       const after = await probe(tempPath);
-      validateHdrOutput(primaryVideo(after) ?? {});
-      const properties = validatePreservedProperties(before, after);
+      const properties = validatePreservedProperties(before, after, target);
+      if (target) validateResizeOutput(source, primaryVideo(after), pixelFormat);
+      else validateHdrOutput(primaryVideo(after));
       if (audioStreams(before).length !== audioStreams(after).length) throw new Error('Audio stream count changed');
       const outputBytes = (await stat(tempPath)).size;
       await rename(tempPath, outputPath);

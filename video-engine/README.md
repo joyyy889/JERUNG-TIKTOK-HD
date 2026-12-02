@@ -18,6 +18,28 @@ npm run optimize -- input.mov output.mp4 --method hdr
 
 Cloud worker provisioning and frontend job dispatch are handled by the application.
 
+## Change Resolution
+
+Dispatch resize jobs to the cloud NVIDIA worker with
+`optimizeVideo(input, output, { method: 'resize', resolution: 'hd' })`, or run:
+
+```bash
+npm run optimize -- input.mov output.mp4 --method resize --resolution 2k
+```
+
+| Option | Landscape bounds | Portrait bounds |
+|---|---|---|
+| `hd` | 1920 × 1080 | 1080 × 1920 |
+| `2k` (QHD) | 2560 × 1440 | 1440 × 2560 |
+| `4k` (UHD) | 3840 × 2160 | 2160 × 3840 |
+
+The preset fits the source display aspect ratio inside the selected bounds, with
+even dimensions and square pixels. The worker upscales or downscales with FFmpeg
+Lanczos scaling on the CPU, then encodes with NVIDIA NVENC. Output is HEVC MP4
+with `hvc1`, faststart, adaptive bitrate, a 30-frame GOP target, zero B-frames
+and audio stream copy. PQ and HLG retain their color signaling in Main 10.
+Use `JERUNG_RESIZE_ENCODER=libx265` for local testing.
+
 ## Processing modes
 
 Select the processing mode using `JERUNG_ENCODE_MODE`:
