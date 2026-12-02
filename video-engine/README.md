@@ -4,12 +4,17 @@ This isolated Node.js video engine does not modify the existing `studio-web` fro
 
 ## Processing modes
 
-The engine supports two modes, selected using `JERUNG_ENCODE_MODE`:
+Select the processing mode using `JERUNG_ENCODE_MODE`:
 
-- `remux-first` (default): preserves the compressed video bitstream using stream-copy/remux. If integrity verification fails, one adaptive x264 fallback is attempted.
+- `hq-hevc` (default): H.264 input is encoded to HEVC with libx265 using a closed 30-frame GOP and zero B-frames. HEVC input (SDR or HDR) is stream-copied with packet and decoded-frame verification. Audio is copied in both paths.
+- `remux-first`: preserves the compressed video bitstream using stream-copy/remux. If integrity verification fails, one adaptive x264 fallback is attempted.
 - `adaptive`: deliberately re-encodes every input with libx264. This rebuilds the I/P/B frame decisions and GOP layout using per-input settings.
 
 ## Adaptive encoding
+
+In HQ HEVC mode, the target video bitrate starts at 80% of the reported source video bitrate, or 0.16 bits per pixel per frame when the source bitrate is unavailable. Resolution and frame rate set the bounds (0.08–0.4 bits per pixel per frame, with a 100 kbps floor). This is a starting heuristic for the experiment.
+
+HQ HEVC writes a standard FFmpeg MP4 with the `hvc1` codec tag and faststart. The experimental custom atom layout (including dual `mdat`) is pending.
 
 In adaptive mode, FFprobe metadata is used to choose a conservative starting CRF and GOP ceiling. The current heuristic considers resolution, nominal frame rate and approximate bits-per-pixel-per-frame. It is a bounded starting-point heuristic, not a claim that the mathematically optimal CRF can be known from metadata alone.
 
@@ -30,7 +35,7 @@ Override CRF using `JERUNG_CRF` (0–51), or preset using `JERUNG_X264_PRESET`. 
 
 - Node.js 20+
 - FFmpeg and FFprobe installed and available in PATH
-- FFmpeg build with libx264 for adaptive mode
+- FFmpeg build with libx265 for HQ conversion and libx264 for the legacy re-encode modes
 
 ## Run
 
@@ -38,8 +43,11 @@ Override CRF using `JERUNG_CRF` (0–51), or preset using `JERUNG_X264_PRESET`. 
 cd video-engine
 npm test
 
-# Existing integrity-first behavior
+# HQ HEVC output
 npm run optimize -- /path/to/input.mp4 /path/to/output.mp4
+
+# Original integrity-first behavior
+JERUNG_ENCODE_MODE=remux-first npm run optimize -- /path/to/input.mp4 /path/to/output.mp4
 
 # Force re-encode and rebuild frame/GOP structure
 JERUNG_ENCODE_MODE=adaptive npm run optimize -- /path/to/input.mp4 /path/to/output.mp4
@@ -53,7 +61,7 @@ Environment variables:
 | `FFPROBE_PATH` | `ffprobe` | FFprobe executable |
 | `MAX_INPUT_BYTES` | `157286400` | Maximum input size (150 MiB) |
 | `FFMPEG_TIMEOUT_MS` | `900000` | Per-process timeout |
-| `JERUNG_ENCODE_MODE` | `remux-first` | `remux-first` or `adaptive` |
+| `JERUNG_ENCODE_MODE` | `hq-hevc` | `hq-hevc`, `remux-first` or `adaptive` |
 | `JERUNG_CRF` | auto | Optional manual x264 CRF override, 0–51 |
 | `JERUNG_X264_PRESET` | `medium` | x264 speed/compression preset |
 
@@ -62,3 +70,4 @@ Environment variables:
 Re-encoding necessarily changes compressed frame data and may alter visual details. The engine validates resolution, frame rate, duration and audio presence, but these checks do not prove perceptual equivalence. Run visual quality metrics and device playback tests on representative source clips before enabling adaptive mode in production.
 
 This does not guarantee bypassing TikTok's server-side transcoding. No such guarantee is made.
+

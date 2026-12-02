@@ -1,13 +1,13 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { access, mkdir, rename, rm, stat } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 const MAX_INPUT_BYTES = Number(process.env.MAX_INPUT_BYTES || 150 * 1024 * 1024);
 const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg';
 const FFPROBE = process.env.FFPROBE_PATH || 'ffprobe';
 const TIMEOUT_MS = Number(process.env.FFMPEG_TIMEOUT_MS || 15 * 60 * 1000);
-const ENCODE_MODE = (process.env.JERUNG_ENCODE_MODE || 'remux-first').toLowerCase();
+const ENCODE_MODE = (process.env.JERUNG_ENCODE_MODE || 'hq-hevc').toLowerCase();
 
 export function run(command, args, { timeoutMs = TIMEOUT_MS, maxOutput = 8 * 1024 * 1024 } = {}) {
   return new Promise((resolve, reject) => {
@@ -222,6 +222,65 @@ export async function encodeAdaptive(input, output, before, inputBytes) {
   };
 }
 
+export function chooseHevcBitrate(video) {
+  const fps = parseRate(video.avg_frame_rate) || parseRate(video.r_frame_rate) || 30;
+  const pixelsPerSecond = video.width * video.height * fps;
+  const sourceBitrate = Number(video.bit_rate);
+  const estimate = Number.isFinite(sourceBitrate) && sourceBitrate > 0
+    ? sourceBitrate * 0.8
+    : pixelsPerSecond * 0.16;
+  return Math.round(Math.max(100_000, pixelsPerSecond * 0.08, Math.min(pixelsPerSecond * 0.4, estimate)));
+}
+
+async function optimizeHevc(input, output, before) {
+  const source = primaryVideo(before);
+  const streamCopy = source.codec_name === 'hevc';
+  if (!streamCopy && source.codec_name !== 'h264') {
+    throw new Error(`HQ HEVC mode supports H.264 or HEVC input, received ${source.codec_name}`);
+  }
+
+  const settings = streamCopy ? null : {
+    bitrate: chooseHevcBitrate(source), gopFrames: 30, bFrames: 0
+  };
+  const videoArgs = streamCopy ? ['-c:v', 'copy'] : [
+    '-c:v', 'libx265', '-preset', 'medium',
+    '-b:v', String(settings.bitrate),
+    '-pix_fmt', source.pix_fmt,
+    '-fps_mode', 'passthrough',
+    '-x265-params', 'keyint=30:min-keyint=30:scenecut=0:bframes=0:open-gop=0'
+  ];
+  await run(FFMPEG, [
+    '-hide_banner', '-y', '-i', input,
+    '-map', '0:v:0', '-map', '0:a?',
+    '-map_metadata', '0', '-map_chapters', '0',
+    ...videoArgs, '-c:a', 'copy', '-tag:v', 'hvc1', '-movflags', '+faststart', output
+  ]);
+
+  const after = await probe(output);
+  const result = primaryVideo(after);
+  const properties = validatePreservedProperties(before, after);
+  if (result.codec_name !== 'hevc' || result.pix_fmt !== source.pix_fmt) {
+    throw new Error('HQ output must be HEVC with the original pixel format');
+  }
+  for (const field of ['color_range', 'color_space', 'color_transfer', 'color_primaries']) {
+    if (source[field] && source[field] !== 'unknown' && source[field] !== result[field]) {
+      throw new Error(`HQ output changed video ${field}`);
+    }
+  }
+  if (audioStreams(before).length !== audioStreams(after).length) {
+    throw new Error('Audio stream count changed');
+  }
+  const integrity = streamCopy ? await verifyStreamCopy(input, output, before, after) : undefined;
+  return {
+    mode: streamCopy ? 'hq-hevc-stream-copy' : 'hq-hevc-reencode',
+    sourceVideoCodec: source.codec_name,
+    outputVideoCodec: result.codec_name,
+    properties,
+    settings,
+    integrity
+  };
+}
+
 export async function optimizeVideo(input, output) {
   const inputPath = path.resolve(input);
   const outputPath = path.resolve(output);
@@ -236,10 +295,17 @@ export async function optimizeVideo(input, output) {
 
   const before = await probe(inputPath);
   if (!primaryVideo(before)) throw new Error('Input contains no video stream');
-  const tempPath = outputPath.replace(/\.mp4$/i, '.jerung-tmp.mp4');
-  await rm(tempPath, { force: true });
+  const tempDir = await mkdtemp(path.join(path.dirname(outputPath), '.jerung-'));
+  const tempPath = path.join(tempDir, 'output.mp4');
 
   try {
+    if (ENCODE_MODE === 'hq-hevc') {
+      const result = await optimizeHevc(inputPath, tempPath, before);
+      const outputBytes = (await stat(tempPath)).size;
+      await rename(tempPath, outputPath);
+      return { success: true, output: outputPath, inputBytes: inputStat.size, outputBytes, ...result };
+    }
+
     if (ENCODE_MODE === 'adaptive') {
       const encoded = await encodeAdaptive(inputPath, tempPath, before, inputStat.size);
       await rename(tempPath, outputPath);
@@ -306,8 +372,8 @@ export async function optimizeVideo(input, output) {
         }
       };
     }
-  } catch (error) {
-    await rm(tempPath, { force: true });
-    throw error;
+  } finally {
+    await rm(tempDir, { recursive: true, force: true });
   }
 }
+
