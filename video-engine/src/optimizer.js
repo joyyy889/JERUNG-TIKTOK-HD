@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { access, mkdir, mkdtemp, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { buildHdrEncoding, validateHdrOutput } from './hdr.js';
 
 const MAX_INPUT_BYTES = Number(process.env.MAX_INPUT_BYTES || 150 * 1024 * 1024);
 const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg';
@@ -281,7 +282,8 @@ async function optimizeHevc(input, output, before) {
   };
 }
 
-export async function optimizeVideo(input, output) {
+export async function optimizeVideo(input, output, { method = 'jerung' } = {}) {
+  if (method !== 'jerung' && method !== 'hdr') throw new Error(`Unknown processing method: ${method}`);
   const inputPath = path.resolve(input);
   const outputPath = path.resolve(output);
   if (inputPath === outputPath) throw new Error('Input and output paths must be different');
@@ -299,6 +301,24 @@ export async function optimizeVideo(input, output) {
   const tempPath = path.join(tempDir, 'output.mp4');
 
   try {
+    if (method === 'hdr') {
+      const source = primaryVideo(before);
+      const bitrate = chooseHevcBitrate(source);
+      const { args, mode, encoder } = buildHdrEncoding(source, bitrate, process.env.JERUNG_HDR_ENCODER);
+      await run(FFMPEG, [
+        '-hide_banner', '-y', '-noautorotate', '-i', inputPath,
+        '-map', '0:v:0', '-map', '0:a?', '-map_metadata', '0', '-map_chapters', '0',
+        ...args, tempPath
+      ]);
+      const after = await probe(tempPath);
+      validateHdrOutput(primaryVideo(after) ?? {});
+      const properties = validatePreservedProperties(before, after);
+      if (audioStreams(before).length !== audioStreams(after).length) throw new Error('Audio stream count changed');
+      const outputBytes = (await stat(tempPath)).size;
+      await rename(tempPath, outputPath);
+      return { success: true, mode, encoder, bitrate, output: outputPath, outputBytes, properties };
+    }
+
     if (ENCODE_MODE === 'hq-hevc') {
       const result = await optimizeHevc(inputPath, tempPath, before);
       const outputBytes = (await stat(tempPath)).size;

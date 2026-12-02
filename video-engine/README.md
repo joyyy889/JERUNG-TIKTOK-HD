@@ -2,6 +2,22 @@
 
 This isolated Node.js video engine does not modify the existing `studio-web` frontend.
 
+## HDR Method
+
+Dispatch HDR jobs to the cloud NVIDIA worker and call
+`optimizeVideo(input, output, { method: 'hdr' })`, or run:
+
+```bash
+npm run optimize -- input.mov output.mp4 --method hdr
+```
+
+- SDR is converted in linear light to BT.2020 PQ with SDR reference white mapped to approximately 203 nits. Untagged SDR defaults to limited-range BT.709.
+- PQ and HLG use the Smart HDR profile, with a 10% linear-light lift as the initial tuning. HLG uses a 1,000-nit nominal display reference. Dolby Vision and HDR10+ are outside this profile.
+- Output is HEVC Main 10, BT.2020 PQ, standard MP4 with `hvc1` and faststart, with a 30-frame GOP target, zero B-frames, adaptive bitrate and audio stream copy. The engine validates codec, profile, color signaling, resolution, frame rate, duration and audio stream count before publishing the file.
+- The worker needs FFmpeg built with `zscale`/libzimg and `hevc_nvenc`, and a supported NVIDIA GPU and driver. Color filtering uses the worker CPU and HEVC encoding uses NVENC. For local testing, set `JERUNG_HDR_ENCODER=libx265` explicitly.
+
+Cloud worker provisioning and frontend job dispatch are handled by the application.
+
 ## Processing modes
 
 Select the processing mode using `JERUNG_ENCODE_MODE`:
