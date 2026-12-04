@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { access, mkdir, mkdtemp, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { optimizeTimestamp } from './timestamp.js';
 import { buildHdrEncoding, validateHdrOutput } from './hdr.js';
 import { buildResizeEncoding, resizeDimensions, validateResizeOutput } from './resize.js';
 
@@ -9,7 +10,7 @@ const MAX_INPUT_BYTES = Number(process.env.MAX_INPUT_BYTES || 150 * 1024 * 1024)
 const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg';
 const FFPROBE = process.env.FFPROBE_PATH || 'ffprobe';
 const TIMEOUT_MS = Number(process.env.FFMPEG_TIMEOUT_MS || 15 * 60 * 1000);
-const ENCODE_MODE = (process.env.JERUNG_ENCODE_MODE || 'hq-hevc').toLowerCase();
+const ENCODE_MODE = (process.env.JERUNG_ENCODE_MODE || 'timestamp').toLowerCase();
 
 export function run(command, args, { timeoutMs = TIMEOUT_MS, maxOutput = 8 * 1024 * 1024 } = {}) {
   return new Promise((resolve, reject) => {
@@ -323,6 +324,13 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
       const outputBytes = (await stat(tempPath)).size;
       await rename(tempPath, outputPath);
       return { success: true, mode, encoder, bitrate, output: outputPath, outputBytes, properties };
+    }
+
+    if (ENCODE_MODE === 'timestamp') {
+      const result = await optimizeTimestamp(inputPath, tempPath, before, {run, probe, ffmpeg: FFMPEG, ffprobe: FFPROBE});
+      const outputBytes = (await stat(tempPath)).size;
+      await rename(tempPath, outputPath);
+      return {success:true, output:outputPath, inputBytes:inputStat.size, outputBytes, ...result};
     }
 
     if (ENCODE_MODE === 'hq-hevc') {
