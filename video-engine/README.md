@@ -2,6 +2,29 @@
 
 This isolated Node.js video engine does not modify the existing `studio-web` frontend.
 
+## HQ Engine 2 — experimental timestamp remux (default on this branch)
+
+Clean-room recreation of the observed RTX Fury sample behavior, not its proprietary source code.
+
+- Probe one H.264/HEVC video stream and optionally one AAC audio stream; reject other stream layouts rather than silently encode.
+- Stream-copy video/audio using FFmpeg input timestamp scale 2, MP4 video timescale 19200, primary A/V mapping, metadata/chapter removal and faststart.
+- Validate video codec, resolution, profile, pixel format, color signaling, rotation, scaled duration/FPS and SHA-256 of every compressed video packet. Verify PTS/DTS relative scaling; fail without publishing on mismatch.
+- Report audio packet integrity separately (audio packet changes and playback anomalies are possible). No GPU or re-encode fallback in this mode.
+- Existing HDR and resize workflows are unchanged. Existing Jerung modes remain selectable with JERUNG_ENCODE_MODE.
+- Input and output stay subject to the existing input-size cap and temporary-file cleanup. No frontend, deployment, or account-policy changes.
+
+```bash
+cd video-engine
+npm test
+npm run optimize -- /path/to/input.mov /path/to/output.mp4
+# Switch back to the prior HQ behavior:
+JERUNG_ENCODE_MODE=hq-hevc npm run optimize -- input.mp4 output.mp4
+```
+
+Observed local FFmpeg 7.1.5 command reproduction on one supplied HEVC Main 10 HLG sample: 1304 identical video packets, video duration 21.748333 -> 43.480000 s, average FPS approximately 59.96 -> 29.99, nominal rate 300, video bitrate 13.33 -> 6.67 Mbps. PTS/DTS matched the reference output to FFprobe's reported precision. Audio duration differs from reference by 1 ms; audio hashes and some container side data are not identical. The samples are not committed. These are command-level results, not proof of behavior on all uploads.
+
+**Research only:** the local playback timeline is intentionally changed, audio may sound wrong, and container Dolby Vision/ambient metadata may be lost or differ by FFmpeg version. Do not enable for customers before testing actual playback and comparing uploaded TikTok renditions. No evidence yet that TikTok skips transcoding or restores original timing.
+
 ## HDR Method
 
 Dispatch HDR jobs to the cloud NVIDIA worker and call
@@ -44,7 +67,7 @@ Use `JERUNG_RESIZE_ENCODER=libx265` for local testing.
 
 Select the processing mode using `JERUNG_ENCODE_MODE`:
 
-- `hq-hevc` (default): H.264 input is encoded to HEVC with libx265 using a closed 30-frame GOP and zero B-frames. HEVC input (SDR or HDR) is stream-copied with packet and decoded-frame verification. Audio is copied in both paths.
+- `hq-hevc` (previous default): H.264 input is encoded to HEVC with libx265 using a closed 30-frame GOP and zero B-frames. HEVC input (SDR or HDR) is stream-copied with packet and decoded-frame verification. Audio is copied in both paths.
 - `remux-first`: preserves the compressed video bitstream using stream-copy/remux. If integrity verification fails, one adaptive x264 fallback is attempted.
 - `adaptive`: deliberately re-encodes every input with libx264. This rebuilds the I/P/B frame decisions and GOP layout using per-input settings.
 
@@ -82,7 +105,7 @@ cd video-engine
 npm test
 
 # HQ HEVC output
-npm run optimize -- /path/to/input.mp4 /path/to/output.mp4
+JERUNG_ENCODE_MODE=hq-hevc npm run optimize -- /path/to/input.mp4 /path/to/output.mp4
 
 # Original integrity-first behavior
 JERUNG_ENCODE_MODE=remux-first npm run optimize -- /path/to/input.mp4 /path/to/output.mp4
@@ -99,7 +122,7 @@ Environment variables:
 | `FFPROBE_PATH` | `ffprobe` | FFprobe executable |
 | `MAX_INPUT_BYTES` | `157286400` | Maximum input size (150 MiB) |
 | `FFMPEG_TIMEOUT_MS` | `900000` | Per-process timeout |
-| `JERUNG_ENCODE_MODE` | `hq-hevc` | `hq-hevc`, `remux-first` or `adaptive` |
+| `JERUNG_ENCODE_MODE` | `timestamp` | `timestamp`, `hq-hevc`, `remux-first` or `adaptive` |
 | `JERUNG_CRF` | auto | Optional manual x264 CRF override, 0–51 |
 | `JERUNG_X264_PRESET` | `medium` | x264 speed/compression preset |
 
