@@ -158,14 +158,19 @@ class MediaTests(TestCase):
             self.save_modified_source(source, path)
         return aperture.encoded()
 
-    def source_with_references(self, path, references, sample_reference, *, count=None):
+    def source_with_references(self, path, references, sample_reference, *, count=None, handler_type=None):
         with MediaFile(self.source) as source:
             video = next(track for track in source.tracks if track.handler == "vide")
             track = next(box for box in source.moov.children if box.kind == "trak"
                          and video.boxes["mdhd"].start in range(box.start, box.start + box.size))
-            dref = track
-            for kind in ("mdia", "minf", "dinf", "dref"):
-                dref = next(box for box in dref.children if box.kind == kind)
+            minf = track
+            for kind in ("mdia", "minf"):
+                minf = next(box for box in minf.children if box.kind == kind)
+            if handler_type is not None:
+                minf.children[:] = [box for box in minf.children if box.kind != "hdlr"]
+                minf.children.append(Box("hdlr", body=bytes(4) + b"dhlr" + handler_type + bytes(13)))
+            dinf = next(box for box in minf.children if box.kind == "dinf")
+            dref = next(box for box in dinf.children if box.kind == "dref")
             dref.children = references
             dref.body = pack("II", 0, len(references) if count is None else count)
             body = video.description.body
@@ -201,7 +206,7 @@ class MediaTests(TestCase):
                 target = self.work / f"results-{len(kinds)}"
                 self.source_with_references(input_file, [
                     Box(kind, body=pack("I", 1)) for kind in kinds
-                ], len(kinds))
+                ], len(kinds), handler_type=b"alis")
                 with patch.object(hq3_experiment, "decode_plan", return_value=(None, "decoder disabled in unit test")):
                     self.assertEqual(hq3_experiment.run(input_file, list(hq3_experiment.METHODS), 8, target), 0)
                 report = json.loads((target / "analysis_report.json").read_text())
@@ -227,3 +232,13 @@ class MediaTests(TestCase):
                 self.source_with_references(input_file, entries, index, count=count)
                 with self.assertRaisesRegex(error, message), MediaFile(input_file):
                     self.fail("Invalid sample data reference unexpectedly accepted")
+
+    def test_unknown_quicktime_handler_reports_subtype_and_exports_no_video(self):
+        input_file = self.work / "unknown-handler.mov"
+        self.source_with_references(input_file, [Box("alis", body=pack("I", 1))], 1, handler_type=b"zzzz")
+        target = self.work / "rejected"
+        self.assertEqual(hq3_experiment.run(input_file, ["matrix_c"], 8, target), 1)
+        report = json.loads((target / "analysis_report.json").read_text())
+        self.assertEqual(report["results"][0]["status"], "FAILED")
+        self.assertIn("subtype=b'zzzz'", report["results"][0]["reason"])
+        self.assertFalse(list(target.glob("*.mp4")))

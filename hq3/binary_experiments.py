@@ -168,11 +168,17 @@ def normalize_mp4(movie):
                     "Unsupported media handler for MP4", Unsupported)
         minf = only(mdia.children, "minf")
         legacy_handler = only(minf.children, "hdlr", optional=True)
-        if legacy_handler is not None:
-            require(legacy_handler.body[:12] == bytes(4) + b"dhlrurl ",
-                    "Unsupported QuickTime media data handler", Unsupported)
-            minf.children.remove(legacy_handler)
         dref = only(only(minf.children, "dinf").children, "dref")
+        if legacy_handler is not None:
+            body = legacy_handler.body
+            require(len(body) >= 24 and body[:8] == bytes(4) + b"dhlr"
+                    and body[8:12] in {b"url ", b"alis"},
+                    f"Track {track.id}: unsupported QuickTime media data handler "
+                    f"(type={body[4:8]!r}, subtype={body[8:12]!r}, version/flags={body[:4].hex()})",
+                    Unsupported)
+            # Movie parsing has validated every dref entry and checked that all
+            # sample chunks are inside this file. MP4 addresses them via dref.
+            minf.children.remove(legacy_handler)
         for ref in dref.children:
             # The parser has already required the self-contained flag and no alias payload.
             ref.kind = "url "
