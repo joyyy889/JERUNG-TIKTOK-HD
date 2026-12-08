@@ -147,3 +147,7 @@ vite.config.ts.timestamp-*
 
 # Turbo Repo
 .turbo
+
+# Standalone HQ3 binary experiment artifacts
+/__pycache__/
+/jerung-hq3-experiment-results/

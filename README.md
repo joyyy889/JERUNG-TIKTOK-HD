@@ -48,3 +48,30 @@ npm --prefix video-engine test
 ```
 
 No TikTok transcoding or playback behavior is inferred from the container formulas. Private web jobs continue to store history in `hq3/data/` and clear media after 14 days by default. Prior runs remain available as archived records. TikTok observation tools are separate from the optimization methods.
+
+## Standalone Python binary experiments
+
+The binary experiment runner is separate from the workbench and the HQ1/HQ2 engines. It uses Python 3.10 or later and the standard library for parsing, patching, validation and ZIP export. It never invokes FFmpeg or FFprobe. In a Codespace on this branch, run from the repository root:
+
+```bash
+python3 hq3_experiment.py input.mp4
+```
+
+This runs the nine methods independently on the same original snapshot. A MOV keeps its `.mov` extension. Find `00_original`, the accepted numbered outputs, `analysis_report.json`, `comparison_report.txt`, `validation_report.txt` and `jerung-hq3-experiment-results.zip` in `jerung-hq3-experiment-results/`. Use a fresh directory for a repeated run. Individual methods retain their normal file numbers.
+
+```bash
+python3 hq3_experiment.py input.mov --method shift_d --method canonical_b \
+  --canonical-run-length 4 --output-dir experiment-d
+HQ3_BINARY_TEST_VIDEO=/path/to/compatible.mov python3 -m unittest hq3.test_binary_experiments
+```
+
+| Output | Binary transformation |
+| --- | --- |
+| `01_matrix_c` | Move MOOV ahead of MDAT and insert a 1 MiB FREE box immediately before MDAT. Evaluate internal FREE padding and optional box reorder candidates, select the structurally valid advanced candidate with the lowest estimated risk, and use the standard external layout if neither advanced candidate passes. The entire MDAT payload must match. |
+| `02_shift_a` to `05_shift_d` | Multiply each media clock by 2, 4, 8 or 16. Rescale MDHD, STTS, CTTS, ELST media time and CSLG exactly. Preserve the movie clock and empty edit sentinel. Promote field versions where supported and reject overflow elsewhere. |
+| `06_interleave_a` to `08_interleave_c` | Group video samples into chunks of 12, 4 or 1 and place audio chunks based on the original movie-relative decode timeline. Rebuild STSC and chunk offsets. The MDAT layout can change while each encoded sample remains intact. |
+| `09_canonical_b` | Split STTS and CTTS runs into groups of at most eight samples by default. Change this with `--canonical-run-length`. |
+
+The integrity validator checks every encoded sample SHA-256 by track and index, rational DTS and composition offsets, sample durations, edit lists, keyframes, codec and HDR/Dolby Vision data, and chunk bounds. Reports show the original and output atom positions, candidate results, box changes, exact rates and timescales, and sample and chunk counts. If the method produces byte-identical output, it reports `NO_CHANGE`. Failed and unsupported outputs are excluded from the ZIP and recorded in the reports. Their presence makes the command exit nonzero after export.
+
+The supported profile is a self-contained, unfragmented MP4 or MOV with one H.264 or HEVC video track, optional AAC, one MDAT, and one codec description per track. Complex edits, unknown position-sensitive boxes or extensions, unsupported sample groupings, encryption and external references are rejected. The parser accepts up to one million samples and eight tracks. For independent decoding, the runner can use system GStreamer with `qtdemux`, H.264 `openh264dec` or HEVC `libde265dec`, and AAC `faad` when audio is present, plus the corresponding parser plugins. If these tools or plugins are absent, playback is reported as `PENDING`. An independent decode pass establishes decoder acceptance. Real-time playback smoothness and TikTok transcoding behavior require separate tests.
