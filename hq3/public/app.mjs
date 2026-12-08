@@ -119,32 +119,70 @@ function renderSource(run) {
   $('source').replaceChildren(content);
 }
 
-function upload(file) {
+async function uploadRequest(path, options, retries = 0) {
+  for (let attempt = 0; ; attempt++) {
+    let error;
+    try {
+      const response = await fetch(path, {
+        ...options,
+        headers: { 'X-HQ3-Request': '1', ...options.headers },
+        signal: typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(60_000) : undefined
+      });
+      const isJson = response.headers.get('content-type')?.includes('application/json');
+      const data = isJson ? await response.json() : null;
+      if (response.ok && data) return data;
+      const message = response.redirected || [401, 403].includes(response.status) ?
+        'The private Codespaces session may have expired. Reopen this page from the Codespaces Ports tab, then retry.' :
+        data?.error ?? `The forwarded port returned HTTP ${response.status}. Check that npm start is still running.`;
+      error = Object.assign(new Error(message), {
+        retry: [408, 409, 429, 500, 502, 503, 504].includes(response.status)
+      });
+    } catch {
+      error = Object.assign(new Error('The connection to the forwarded port dropped. Reopen the private URL from the Codespaces Ports tab, check that npm start is running, and keep Safari open during upload.'), { retry: true });
+    }
+    if (!error.retry || attempt >= retries) throw error;
+    await new Promise(resolve => setTimeout(resolve, 700 * (attempt + 1)));
+  }
+}
+
+async function upload(file) {
   if (!file) return;
-  notice();
   const progress = $('upload-progress');
   if (!progress.hidden) return;
-  if (!/\.(mp4|mov)$/i.test(file.name) || file.size > 150 * 1024 ** 2) {
+  notice();
+  if (!/\.(mp4|mov)$/i.test(file.name) || !file.size || file.size > 150 * 1024 ** 2) {
     notice('Choose an MP4 or MOV no larger than 150 MiB.');
+    $('file').value = '';
     return;
   }
-  const request = new XMLHttpRequest();
+  let address;
   progress.hidden = false;
   progress.value = 0;
-  request.open('POST', '/api/uploads?' + new URLSearchParams({ name: file.name }));
-  request.setRequestHeader('X-HQ3-Request', '1');
-  request.setRequestHeader('Content-Type', 'application/octet-stream');
-  request.responseType = 'json';
-  request.upload.onprogress = event => {
-    if (event.lengthComputable) progress.value = 100 * event.loaded / event.total;
-  };
-  request.onload = () => {
-    if (request.status === 201) selectRun(request.response);
-    else notice(request.response?.error ?? `Upload failed (HTTP ${request.status})`);
-  };
-  request.onerror = () => notice('Upload connection failed.');
-  request.onloadend = () => { progress.hidden = true; $('file').value = ''; };
-  request.send(file);
+  try {
+    const { id, chunkSize } = await uploadRequest('/api/uploads/init', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: file.name, size: file.size })
+    });
+    address = '/api/uploads/' + id;
+    for (let offset = 0; offset < file.size;) {
+      const end = Math.min(offset + chunkSize, file.size);
+      const data = await uploadRequest(`${address}?offset=${offset}`, {
+        method: 'PUT', body: file.slice(offset, end, 'application/octet-stream')
+      }, 3);
+      if (data.offset !== end) throw new Error('The server returned an unexpected upload offset. Choose the video again.');
+      offset = data.offset;
+      progress.value = 100 * offset / file.size;
+    }
+    const run = await uploadRequest(address + '/finish', { method: 'POST' }, 3);
+    address = null;
+    selectRun(run);
+  } catch (error) {
+    notice(error.message);
+    if (address) void uploadRequest(address, { method: 'DELETE' }).catch(() => {});
+  } finally {
+    progress.hidden = true;
+    $('file').value = '';
+  }
 }
 function selectRun(run) {
   if (run.id !== current?.id || !!run.filesRemoved !== !!current.filesRemoved) {

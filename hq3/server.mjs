@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, mkdtemp, readdir, rm, stat, statfs } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readdir, rm, stat, statfs } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
 import { spawn } from 'node:child_process';
@@ -16,6 +16,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(process.env.HQ3_DATA_DIR || path.join(here, 'data'));
 const mediaDir = path.join(root, 'media');
 const maximumUpload = 150 * 1024 ** 2;
+const uploadChunk = 1024 ** 2;
+const uploadExpiry = 30 * 60_000;
 const storageLimit = 5 * 1024 ** 3;
 const retention = 14 * 86400_000;
 const uuid = /^[0-9a-f-]{36}$/;
@@ -39,6 +41,7 @@ let running = false;
 const queued = [];
 const active = new Set();
 const uploads = new Set();
+const transfers = new Map();
 const readers = new Map();
 function reserve(run, task) {
   active.add(run.id);
@@ -91,6 +94,12 @@ async function removeFiles(run) {
   await rm(folder(run), { recursive: true, force: true });
 }
 async function cleanup() {
+  for (const [id, transfer] of transfers) {
+    if (!transfer.busy && transfer.updated < Date.now() - uploadExpiry) {
+      transfers.delete(id);
+      await rm(folder(transfer.run), { recursive: true, force: true });
+    }
+  }
   for (const run of all()) {
     if (!run.filesRemoved && (run.finished ?? run.created) < Date.now() - retention &&
         !active.has(run.id) && !uploads.has(run.id) && !readers.has(run.id)) await removeFiles(run);
@@ -215,6 +224,48 @@ function json(res, status, value) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(value));
 }
+function newUpload(name) {
+  name = String(name || '').slice(0, 180);
+  const ext = path.extname(name).toLowerCase();
+  if (!['.mp4', '.mov'].includes(ext)) throw failure(400, 'Select an MP4 or MOV');
+  return { id: randomUUID(), name, ext, created: Date.now(), status: 'ready', results: [] };
+}
+
+async function finishUpload(run) {
+  try { run.original = await probe(sourcePath(run)); }
+  catch { throw failure(422, 'FFprobe could not read a video track from this MP4 or MOV'); }
+  save(run);
+  return run;
+}
+
+async function writeChunk(req, transfer, offset) {
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset >= transfer.size) {
+    throw failure(400, 'Invalid upload offset');
+  }
+  if (offset > transfer.offset || (offset < transfer.offset && offset % uploadChunk !== 0)) {
+    throw failure(409, 'Upload offset is out of sequence');
+  }
+  const expected = Math.min(uploadChunk, transfer.size - offset);
+  const bytes = Buffer.allocUnsafe(expected);
+  let received = 0;
+  for await (const chunk of req) {
+    if (received + chunk.length > expected) throw failure(413, 'Upload segment too large');
+    chunk.copy(bytes, received);
+    received += chunk.length;
+  }
+  if (received !== expected) throw failure(408, 'Incomplete video segment');
+  // The browser may repeat a segment after losing its acknowledgement.
+  if (offset < transfer.offset) return;
+  const fd = await open(sourcePath(transfer.run), 'r+');
+  try {
+    const { bytesWritten } = await fd.write(bytes, 0, bytes.length, offset);
+    if (bytesWritten !== bytes.length) throw failure(507, 'Could not write the full video segment');
+  } finally {
+    await fd.close();
+  }
+  transfer.offset += received;
+}
+
 async function body(req) {
   const chunks = [];
   let size = 0;
@@ -303,21 +354,76 @@ const server = createServer(async (req, res) => {
         }))
       })) });
     }
+    if (req.method === 'POST' && url.pathname === '/api/uploads/init') {
+      const { name, size } = await body(req);
+      if (!Number.isSafeInteger(size) || size <= 0 || size > maximumUpload) {
+        throw failure(400, 'Choose a video between 1 byte and 150 MiB');
+      }
+      const run = newUpload(name);
+      if (transfers.size >= 8) throw failure(429, 'The upload queue is full. Try again shortly.');
+      const transfer = { run, size, offset: 0, updated: Date.now(), busy: true };
+      transfers.set(run.id, transfer);
+      try {
+        await space();
+        await mkdir(folder(run), { mode: 0o700 });
+        await (await open(sourcePath(run), 'wx', 0o600)).close();
+        return json(res, 201, { id: run.id, chunkSize: uploadChunk });
+      } catch (error) {
+        transfers.delete(run.id);
+        await rm(folder(run), { recursive: true, force: true });
+        throw error;
+      } finally {
+        transfer.busy = false;
+      }
+    }
+    if (parts[0] === 'api' && parts[1] === 'uploads' && uuid.test(parts[2] ?? '')) {
+      const [id, action] = parts.slice(2);
+      const transfer = transfers.get(id);
+      if (req.method === 'POST' && action === 'finish' && !transfer) {
+        const completed = get(id);
+        if (completed) return json(res, 200, completed);
+      }
+      if (!transfer) throw failure(410, 'This upload expired. Choose the video again.');
+      if (transfer.busy) throw failure(409, 'The previous upload segment is still being handled');
+      transfer.updated = Date.now();
+      transfer.busy = true;
+      try {
+        if (req.method === 'PUT' && !action) {
+          const value = url.searchParams.get('offset');
+          await writeChunk(req, transfer, value === null ? NaN : Number(value));
+          return json(res, 200, { offset: transfer.offset });
+        }
+        if (req.method === 'POST' && action === 'finish') {
+          if (transfer.offset !== transfer.size) throw failure(409, 'The video upload is incomplete');
+          try {
+            return json(res, 201, await finishUpload(transfer.run));
+          } catch (error) {
+            await rm(folder(transfer.run), { recursive: true, force: true });
+            throw error;
+          } finally {
+            transfers.delete(id);
+          }
+        }
+        if (req.method === 'DELETE' && !action) {
+          transfers.delete(id);
+          await rm(folder(transfer.run), { recursive: true, force: true });
+          return json(res, 200, { removed: true });
+        }
+        throw failure(404, 'Not found');
+      } finally {
+        transfer.busy = false;
+      }
+    }
     if (req.method === 'POST' && url.pathname === '/api/uploads') {
-      const name = (url.searchParams.get('name') || '').slice(0, 180);
-      const ext = path.extname(name).toLowerCase();
-      if (!['.mp4', '.mov'].includes(ext)) throw failure(400, 'Select an MP4 or MOV');
+      const run = newUpload(url.searchParams.get('name'));
       if (uploads.size >= 2) throw failure(429, 'Two uploads are already in progress');
-      const run = { id: randomUUID(), name, ext, created: Date.now(), status: 'ready', results: [] };
       uploadId = run.id;
       uploads.add(uploadId);
       await space();
       temporary = folder(run);
       await mkdir(temporary, { mode: 0o700 });
       await receive(req, sourcePath(run));
-      try { run.original = await probe(sourcePath(run)); }
-      catch { throw failure(422, 'FFprobe could not read a video track from this MP4 or MOV'); }
-      save(run);
+      await finishUpload(run);
       temporary = null;
       return json(res, 201, run);
     }

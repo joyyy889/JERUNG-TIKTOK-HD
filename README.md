@@ -15,6 +15,8 @@ The experimental branch is based on HQ2 commit `5d91af72a09e81a3b7f7cb23a055e314
 
 3. In **Ports**, open the forwarded HTTPS URL for port **3000**. Keep **Port Visibility** set to **Private**, the Codespaces default. On iPhone, open the same URL in Safari and sign in to GitHub with the account that owns the codespace. The app uses byte ranges and inline media controls. Safari codec and container support still applies to each individual file.
 
+Source uploads use 1 MiB segments and retry temporary connection errors while the page is open. If Safari says the connection dropped or the private session may have expired, reopen the URL from the Codespaces **Ports** tab and verify the terminal is still running `npm start`.
+
 A local Linux setup needs Node.js 24+, Python 3.11+, FFmpeg and FFprobe on `PATH`, the libx264 and libx265 encoders, and the Info-ZIP `zip` command. There are no npm packages to install. `PORT` and `HQ3_DATA_DIR` can override port 3000 and the data directory. The server binds to all interfaces for forwarding. On Codespaces, the private HTTPS forwarding layer supplies access control. Use a trusted network or authenticated reverse proxy for other hosts.
 
 ## Run and review experiments
