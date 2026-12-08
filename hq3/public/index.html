@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101511">
+  <title>JERUNG R&D Lab</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.mjs"></script>
+</head>
+<body>
+  <header class="bar">
+    <div class="bar-inner">
+      <a class="brand" href="#lab" aria-label="JERUNG R&D Lab"><span class="brand-mark" aria-hidden="true">J</span><span>JERUNG <small>R&D LAB</small></span></a>
+      <nav aria-label="Workspace">
+        <a href="#lab" id="nav-lab">Workbench</a>
+        <a href="#history" id="nav-history">History</a>
+      </nav>
+      <span class="private"><i></i> Local workspace</span>
+    </div>
+  </header>
+  <main>
+    <p class="notice" id="notice" role="status" hidden></p>
+    <section id="lab">
+      <div class="intro">
+        <div class="kicker">HQ3 / VIDEO ENGINEERING</div>
+        <h1>Video research lab<span>.</span></h1>
+        <p>Run controlled experiments on one source, inspect the resulting bitstreams, and log what TikTok delivers over time.</p>
+      </div>
+      <div class="workspace">
+        <section class="panel source-panel" aria-labelledby="source-title">
+          <div class="panel-head"><div><h2 id="source-title">Source video</h2><p>One original for every processing method.</p></div></div>
+          <div class="upload-wrap">
+            <label class="upload" id="drop" for="file">
+              <span class="upload-icon" aria-hidden="true">↑</span>
+              <strong>Choose a video</strong>
+              <span>MP4 or MOV · Up to 150 MiB</span>
+            </label>
+            <input type="file" id="file" class="visually-hidden" accept=".mp4,.mov,video/mp4,video/quicktime">
+            <progress id="upload-progress" max="100" hidden></progress>
+            <div id="source"></div>
+          </div>
+        </section>
+        <section class="panel method-panel" aria-labelledby="methods-title">
+          <div class="panel-head"><div><h2 id="methods-title">Processing methods</h2><p>Run each selected engine independently.</p></div><span id="selected" class="count"></span></div>
+          <div class="toolbar">
+            <button id="select-all" type="button">Select all</button>
+            <button id="deselect-all" type="button">Deselect all</button>
+          </div>
+          <div id="methods"></div>
+          <div class="run-bar">
+            <span id="run-context">Upload a source to start</span>
+            <button id="start" type="button" class="primary" disabled>Run selected methods <span aria-hidden="true">→</span></button>
+          </div>
+        </section>
+      </div>
+      <section class="results" id="results-section" hidden aria-labelledby="results-title">
+        <div class="section-head"><div><h2 id="results-title">Experiment results</h2><p id="run-stage" aria-live="polite"></p></div><a id="zip" class="button" hidden>Download all as ZIP</a></div>
+        <div id="results" class="results-grid"></div>
+      </section>
+    </section>
+    <section id="history" hidden>
+      <div class="intro"><div class="kicker">HQ3 / EXPERIMENT LOG</div><h1>Testing history<span>.</span></h1>
+        <p>Reopen runs, review outcomes, and manage video storage.</p></div>
+      <div id="history-summary" class="summary"></div>
+      <section class="panel history-panel"><div class="panel-head"><div><h2>Runs</h2><p id="storage"></p></div></div><div id="history-list"></div></section>
+    </section>
+  </main>
+  <footer>JERUNG HQ3 <span>·</span> Experimental video processing</footer>
+</body>
+</html>

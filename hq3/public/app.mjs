@@ -1,0 +1,415 @@
+const $ = id => document.getElementById(id);
+function node(tag, text, attributes = {}) {
+  const element = document.createElement(tag);
+  if (text !== null && text !== undefined) element.textContent = text;
+  for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+  return element;
+}
+function notice(message = '') {
+  $('notice').textContent = message;
+  $('notice').hidden = !message;
+}
+async function api(path, options = {}) {
+  const response = await fetch(path, { ...options, headers: { 'X-HQ3-Request': '1', ...options.headers } });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+  return data;
+}
+const bytes = size => size > 1024 ** 2 ? `${(size / 1024 ** 2).toFixed(2)} MiB` : `${(size / 1024).toFixed(1)} KiB`;
+const seconds = value => value != null && Number.isFinite(Number(value)) ? `${Number(value).toFixed(2)} s` : '—';
+const fps = value => value != null ? Number(value).toFixed(2) : '—';
+const bitrate = value => Number(value) ? `${(Number(value) / 1000).toFixed(1)} kb/s` : '—';
+const detail = (caption, content, open = false) => {
+  const element = node('details', null, open ? { open: '' } : {});
+  element.append(node('summary', caption), content);
+  return element;
+};
+const dump = value => node('pre', JSON.stringify(value, null, 2));
+const button = (name, action) => {
+  const element = node('button', name, { type: 'button' });
+  element.addEventListener('click', action);
+  return element;
+};
+const link = (name, href, className = 'button') => node('a', name, { href, class: className });
+const clip = url => {
+  const video = node('video', null, { controls: '', playsinline: '', preload: 'metadata', src: url });
+  video.addEventListener('error', () => video.after(node('p', 'This browser could not play the original file format or timing. Download to test it locally.', { class: 'status' })), { once: true });
+  return video;
+};
+const endpoint = id => `/api/runs/${id}`;
+
+let methods = [];
+let phases = [];
+let current;
+let sourceKey;
+let poll;
+const methodControls = new Map();
+const resultCards = new Map();
+
+function renderMethods() {
+  const list = node('div', null, { class: 'method-list' });
+  const unavailable = node('ul');
+  for (const method of methods) {
+    if (!method.available) {
+      unavailable.append(node('li', `${method.name} · ${method.reason}`));
+      continue;
+    }
+    const card = node('article', null, { class: 'method' });
+    const label = node('label');
+    const checkbox = node('input', null, { type: 'checkbox' });
+    checkbox.checked = method.id === 'original';
+    checkbox.addEventListener('change', selection);
+    label.append(checkbox, node('span', method.name));
+    card.append(label, node('p', method.operation));
+    const advanced = node('div');
+    const fields = new Map();
+    for (const [key, field] of Object.entries(method.fields)) {
+      const label = node('label', key);
+      const input = field.choices ? node('select') : node('input', null, {
+        type: field.pattern ? 'text' : 'number',
+        ...(field.min !== undefined && { min: field.min, max: field.max, step: field.integer ? 1 : 'any' }),
+        ...(field.pattern && { pattern: field.pattern }),
+        ...(field.optional && { placeholder: 'Automatic' })
+      });
+      if (field.choices) for (const choice of field.choices) input.append(node('option', choice, { value: choice }));
+      if (field.value !== null) input.value = field.value;
+      label.append(input);
+      advanced.append(label);
+      fields.set(key, input);
+    }
+    if (fields.size) card.append(detail('Advanced settings', advanced));
+    methodControls.set(method.id, { checkbox, fields, method });
+    list.append(card);
+  }
+  const unavailableSection = detail('Unavailable upstream methods', unavailable);
+  unavailableSection.className = 'unavailable';
+  $('methods').replaceChildren(list, unavailableSection);
+  selection();
+}
+function selection() {
+  for (const { checkbox, method } of methodControls.values()) {
+    checkbox.disabled = !!(current && method.input && method.input !== current.ext);
+  }
+  const selected = [...methodControls.values()].filter(({ checkbox }) => checkbox.checked && !checkbox.disabled);
+  $('selected').textContent = `${selected.length} selected`;
+  $('start').disabled = current?.status !== 'ready' || current.filesRemoved || !selected.length;
+  $('run-context').textContent = current?.filesRemoved ? 'Video files cleared' :
+    ({ ready: 'Ready to run', queued: 'Waiting in queue', running: 'Processing sequentially', completed: 'Run complete' })[current?.status] ?? 'Upload a source to start';
+  return selected;
+}
+function setSelected(value) {
+  for (const { checkbox } of methodControls.values()) checkbox.checked = value && !checkbox.disabled;
+  selection();
+}
+
+function renderSource(run) {
+  const key = `${run.id}/${!!run.filesRemoved}`;
+  if (key === sourceKey) return;
+  sourceKey = key;
+  const meta = run.original;
+  const content = node('div');
+  if (!run.filesRemoved) content.append(clip(endpoint(run.id) + '/source'));
+  content.append(node('p', run.name, { class: 'filename' }));
+  const metrics = node('div', null, { class: 'metrics' });
+  for (const value of [`${meta.video.width} × ${meta.video.height}`, meta.video.codec_name,
+    `${meta.video.avg_frame_rate} fps`, seconds(meta.format.duration), bytes(meta.size)]) metrics.append(node('span', value));
+  content.append(metrics);
+  if (!run.filesRemoved) content.append(link('Download source', endpoint(run.id) + '/source?download'));
+  content.append(detail('Source metadata', dump(meta)));
+  $('source').replaceChildren(content);
+}
+
+function upload(file) {
+  if (!file) return;
+  notice();
+  const progress = $('upload-progress');
+  if (!progress.hidden) return;
+  if (!/\.(mp4|mov)$/i.test(file.name) || file.size > 150 * 1024 ** 2) {
+    notice('Choose an MP4 or MOV no larger than 150 MiB.');
+    return;
+  }
+  const request = new XMLHttpRequest();
+  progress.hidden = false;
+  progress.value = 0;
+  request.open('POST', '/api/uploads?' + new URLSearchParams({ name: file.name }));
+  request.setRequestHeader('X-HQ3-Request', '1');
+  request.setRequestHeader('Content-Type', 'application/octet-stream');
+  request.responseType = 'json';
+  request.upload.onprogress = event => {
+    if (event.lengthComputable) progress.value = 100 * event.loaded / event.total;
+  };
+  request.onload = () => {
+    if (request.status === 201) selectRun(request.response);
+    else notice(request.response?.error ?? `Upload failed (HTTP ${request.status})`);
+  };
+  request.onerror = () => notice('Upload connection failed.');
+  request.onloadend = () => { progress.hidden = true; $('file').value = ''; };
+  request.send(file);
+}
+function selectRun(run) {
+  if (run.id !== current?.id || !!run.filesRemoved !== !!current.filesRemoved) {
+    resultCards.clear();
+    $('results').replaceChildren();
+  }
+  current = run;
+  if (location.hash !== '#lab') location.hash = '#lab';
+  renderRun();
+  schedule();
+}
+function schedule() {
+  clearTimeout(poll);
+  if (!current || current.filesRemoved) return;
+  const pending = ['queued', 'running'].includes(current.status) ||
+    current.results.some(result => result.observations.some(o => o.pending));
+  if (pending) poll = setTimeout(refresh, 1200);
+}
+async function refresh() {
+  const id = current?.id;
+  if (!id) return;
+  try {
+    const data = await api(endpoint(id));
+    if (current?.id === id) {
+      current = data;
+      renderRun();
+    }
+  } catch (error) { notice(error.message); }
+  finally { schedule(); }
+}
+async function start() {
+  const controls = selection();
+  if (!controls.length || !current) return;
+  const options = {};
+  const ids = [];
+  for (const { fields, method } of controls) {
+    ids.push(method.id);
+    const values = {};
+    for (const [key, input] of fields) {
+      if (!input.checkValidity()) {
+        input.closest('details').open = true;
+        input.reportValidity();
+        return;
+      }
+      values[key] = input.type === 'number' ? (input.value === '' ? null : Number(input.value)) : input.value;
+    }
+    options[method.id] = values;
+  }
+  const id = current.id;
+  $('start').disabled = true;
+  notice();
+  try {
+    const run = await api(endpoint(id) + '/start', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ methods: ids, options })
+    });
+    if (current?.id === id) selectRun(run);
+  } catch (error) { notice(error.message); selection(); }
+}
+function comparisonTable(a, b) {
+  const display = meta => [
+    `${meta.video.width} × ${meta.video.height}`, meta.video.display_aspect_ratio, meta.video.sample_aspect_ratio,
+    meta.video.r_frame_rate, meta.video.avg_frame_rate, fps(meta.decode?.actualFps),
+    meta.video.codec_name, meta.audio.map(s => s.codec_name).join(', ') || 'None',
+    bitrate(meta.video.bit_rate), bitrate(meta.format.bit_rate), bytes(meta.size),
+    seconds(meta.format.duration), seconds(meta.video.duration), meta.video.nb_frames, meta.decode?.frameCount,
+    meta.packets?.tracks[meta.video.index]?.keyCount, meta.video.time_base,
+    meta.audio.length, meta.hdr.transfer ?? 'Unspecified', meta.decode?.ok ? 'Clean FFmpeg decode' : 'Check decode errors'
+  ];
+  const labels = ['Resolution', 'Display aspect', 'Sample aspect', 'FFprobe nominal FPS', 'Declared average FPS',
+    'Decoded FPS', 'Video codec', 'Audio codecs', 'Video bitrate', 'Container bitrate', 'Size',
+    'Container duration', 'Video duration', 'Declared frames', 'Decoded frames', 'Keyframes', 'Video time base',
+    'Audio tracks', 'Transfer', 'Decoder status'];
+  const left = display(a);
+  const right = display(b);
+  const table = node('table', null, { class: 'comparison' });
+  const header = node('tr');
+  for (const value of ['Metric', 'Source', 'Compared']) header.append(node('th', value, { scope: 'col' }));
+  const thead = node('thead');
+  thead.append(header);
+  const tbody = node('tbody');
+  labels.forEach((label, index) => {
+    const row = node('tr');
+    row.append(node('th', label, { scope: 'row' }), node('td', left[index] ?? '—'), node('td', right[index] ?? '—'));
+    tbody.append(row);
+  });
+  table.append(thead, tbody);
+  return table;
+}
+function observationForm(run, item) {
+  const form = node('form');
+  const add = (text, field) => {
+    const label = node('label', text);
+    label.append(field);
+    form.append(label);
+    return field;
+  };
+  const url = add('TikTok video link', node('input', null, { type: 'url', placeholder: 'https://www.tiktok.com/@…/video/…' }));
+  url.value = item.observations.at(-1)?.url ?? '';
+  const phase = add('Checkpoint', node('select'));
+  for (const value of phases) phase.append(node('option', value));
+  const observed = add('Manual assessment', node('select'));
+  for (const [value, label] of [['', 'Automatic evidence classification'], ['Quality Retained', 'Quality Retained'], ['Playback Issue', 'Playback Issue']]) {
+    observed.append(node('option', label, { value }));
+  }
+  const notes = add('Playback or quality notes', node('textarea', null, { rows: 2, maxlength: 600 }));
+  const file = add('Delivered video file, if available', node('input', null, { type: 'file', accept: '.mp4,.mov' }));
+  const submit = node('button', 'Save checkpoint', { type: 'submit' });
+  form.append(submit);
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    notice();
+    submit.disabled = true;
+    const params = new URLSearchParams({ url: url.value, phase: phase.value, observed: observed.value, notes: notes.value });
+    const attached = file.files[0];
+    try {
+      await api(endpoint(run.id) + `/observe/${item.id}?` + params, {
+        method: 'POST', body: attached, headers: attached ? { 'X-HQ3-Attachment': '1', 'Content-Type': 'application/octet-stream' } : {}
+      });
+      file.value = '';
+      await refresh();
+    } catch (error) { notice(error.message); }
+    finally { submit.disabled = false; }
+  });
+  return form;
+}
+
+function renderObservations(element, item) {
+  const signature = JSON.stringify(item.observations.map(({ recorded, pending, stage, classification }) => [recorded, pending, stage, classification]));
+  if (element.dataset.signature === signature) return;
+  element.dataset.signature = signature;
+  const children = item.observations.map(entry => {
+    const content = node('div');
+    if (entry.url) content.append(link('Open TikTok video', entry.url, ''), node('br'));
+    if (entry.notes) content.append(node('p', entry.notes));
+    if (entry.error || entry.metadataError) content.append(node('p', [entry.metadataError, entry.error].filter(Boolean).join(' · '), { class: 'status' }));
+    if (entry.tikwm) content.append(detail('TikWM metadata', dump(entry.tikwm)));
+    if (entry.media) {
+      content.append(node('p', entry.evidence ?? 'Delivered-file evidence', { class: 'status' }), comparisonTable(item.media, entry.media), detail('Delivered bitstream evidence', dump({
+        versusUploaded: entry.vsUpload, versusOriginal: entry.vsSource, delivered: entry.media
+      })));
+    }
+    const status = entry.pending ? entry.stage ?? 'Queued or collecting evidence' : entry.classification;
+    return detail(`${entry.phase} · ${status} · ${new Date(entry.recorded).toLocaleString()}`, content);
+  });
+  element.replaceChildren(...children);
+}
+
+function renderRun() {
+  renderSource(current);
+  selection();
+  $('results-section').hidden = !current.results.length;
+  const completed = current.results.filter(item => ['complete', 'failed'].includes(item.status)).length;
+  $('run-stage').textContent = `${completed} of ${current.results.length} finished${current.stage && completed === 0 ? ' · ' + current.stage : ''}`;
+  $('zip').hidden = !!current.filesRemoved || !current.results.some(item => item.status === 'complete');
+  $('zip').href = endpoint(current.id) + '/zip';
+  for (const item of current.results) {
+    const method = methods.find(m => m.id === item.id);
+    if (!method) continue;
+    let view = resultCards.get(item.id);
+    if (!view) {
+      const card = node('article', null, { class: 'result' });
+      const top = node('div', null, { class: 'result-top' });
+      const badge = node('span', null, { class: 'badge' });
+      const status = node('p', null, { class: 'status', 'aria-live': 'polite' });
+      const media = node('div');
+      const observations = node('div');
+      top.append(node('h3', method.name), badge);
+      card.append(top, node('p', method.operation, { class: 'status' }), status, media, observations);
+      $('results').append(card);
+      view = { badge, status, media, observations, ready: false };
+      resultCards.set(item.id, view);
+    }
+    const outcome = item.observations.filter(o => !o.pending).at(-1)?.classification ?? item.classification;
+    view.badge.textContent = outcome ?? item.status;
+    view.badge.classList.toggle('warn', outcome === 'Processing Failed' || outcome === 'Playback Issue');
+    const timing = item.processMs !== undefined ? `Engine ${seconds(item.processMs / 1000)} · Total ${seconds(item.elapsedMs / 1000)}` :
+      item.elapsedMs !== undefined ? `Elapsed ${seconds(item.elapsedMs / 1000)}` : '';
+    view.status.textContent = [item.error, item.stage, timing].filter(Boolean).join(' · ');
+    if (!view.ready && item.status === 'complete') {
+      const videoUrl = endpoint(current.id) + '/output/' + item.id;
+      if (!current.filesRemoved) {
+        const actions = node('div', null, { class: 'actions' });
+        actions.append(link('Download video', videoUrl + '?download'));
+        view.media.append(clip(videoUrl), actions);
+      }
+      if (item.comparison.issues.length) {
+        const issues = node('ul', null, { class: 'issues' });
+        for (const issue of item.comparison.issues) issues.append(node('li', issue));
+        view.media.append(issues);
+      }
+      const evidence = node('div');
+      evidence.append(comparisonTable(current.original, item.media), detail('Hashes, GOP, timestamps and container', dump({
+        configuration: item.options, comparison: item.comparison, source: current.original, output: item.media
+      })));
+      view.media.append(detail('Compare source and output', evidence));
+      if (!current.filesRemoved) view.media.append(detail('Record a TikTok checkpoint', observationForm(current, item)));
+      view.ready = true;
+    }
+    renderObservations(view.observations, item);
+  }
+}
+
+async function history() {
+  try {
+    const data = await api('/api/history');
+    const classifications = ['Confirmed Passthrough', 'Transcoded', 'Quality Retained', 'Playback Issue', 'Inconclusive', 'Processing Failed'];
+    $('history-summary').replaceChildren(...classifications.map(classification => {
+      const count = data.runs.flatMap(run => run.results).filter(r => r.classification === classification).length;
+      const stat = node('article');
+      stat.append(node('strong', count), node('span', classification));
+      return stat;
+    }));
+    $('storage').textContent = `${data.runs.length} runs · ${bytes(data.bytes)} of ${bytes(data.limit)} video storage used`;
+    const rows = data.runs.map(run => {
+      const row = node('div', null, { class: 'history-row' });
+      const text = node('div');
+      text.append(node('strong', run.name), node('p', `${new Date(run.created).toLocaleString()} · ${run.status} · ${run.results.length} methods${run.filesRemoved ? ' · Files cleared' : ''}`, { class: 'status' }));
+      const actions = node('div', null, { class: 'actions' });
+      actions.append(button('Open run', async () => {
+        try { selectRun(await api(endpoint(run.id))); } catch (error) { notice(error.message); }
+      }));
+      if (!run.filesRemoved && !['queued', 'running'].includes(run.status)) actions.append(button('Clear video files', async () => {
+        if (!confirm('Remove this source and its output videos? Metadata and history will be retained.')) return;
+        try {
+          await api(endpoint(run.id) + '/files', { method: 'DELETE' });
+          if (current?.id === run.id) {
+            current.filesRemoved = true;
+            resultCards.clear();
+            $('results').replaceChildren();
+            renderRun();
+          }
+          await history();
+        } catch (error) { notice(error.message); }
+      }));
+      row.append(text, actions);
+      return row;
+    });
+    $('history-list').replaceChildren(...(rows.length ? rows : [node('p', 'No experiments recorded yet.', { class: 'history-row' })]));
+  } catch (error) { notice(error.message); }
+}
+
+function navigate() {
+  const isHistory = location.hash === '#history';
+  $('history').hidden = !isHistory;
+  $('lab').hidden = isHistory;
+  for (const [name, enabled] of [['lab', !isHistory], ['history', isHistory]]) {
+    if (enabled) $('nav-' + name).setAttribute('aria-current', 'page');
+    else $('nav-' + name).removeAttribute('aria-current');
+  }
+  if (isHistory) void history();
+}
+$('file').addEventListener('change', event => upload(event.target.files[0]));
+$('drop').addEventListener('dragover', event => { event.preventDefault(); $('drop').classList.add('drag'); });
+$('drop').addEventListener('dragleave', () => $('drop').classList.remove('drag'));
+$('drop').addEventListener('drop', event => {
+  event.preventDefault();
+  $('drop').classList.remove('drag');
+  upload(event.dataTransfer.files[0]);
+});
+$('select-all').addEventListener('click', () => setSelected(true));
+$('deselect-all').addEventListener('click', () => setSelected(false));
+$('start').addEventListener('click', start);
+addEventListener('hashchange', navigate);
+try {
+  ({ methods, phases } = await api('/api/methods'));
+  renderMethods();
+} catch (error) { notice(error.message); }
+navigate();
