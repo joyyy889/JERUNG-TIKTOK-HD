@@ -7,11 +7,12 @@ from itertools import accumulate
 import mmap
 import struct
 
-PARENTS = {"moov", "trak", "mdia", "minf", "edts", "dinf", "stbl", "udta", "wave"}
+PARENTS = {"moov", "trak", "mdia", "minf", "edts", "dinf", "stbl", "udta", "wave", "tapt"}
 TOP = {"ftyp", "moov", "mdat", "free", "skip", "wide"}
 LAYOUT = {
     "moov": {"mvhd", "trak", "udta", "meta"},
-    "trak": {"tkhd", "edts", "mdia", "udta"},
+    "trak": {"tkhd", "edts", "mdia", "udta", "tapt"},
+    "tapt": {"clef", "prof", "enof"},
     "mdia": {"mdhd", "hdlr", "minf", "elng", "udta"},
     "minf": {"vmhd", "smhd", "hdlr", "dinf", "stbl"},
     "edts": {"elst"},
@@ -308,6 +309,14 @@ def read_track(node, mdat):
     tk_v = version(tkhd, (0, 1), flags=None)
     require(len(tkhd.body) == (96 if tk_v else 84), "Invalid tkhd length")
     track_id, = unpack("I", tkhd.body, 20 if tk_v else 12)
+    aperture = only(children, "tapt", optional=True)
+    if aperture is not None:
+        entries = [only(aperture.children, kind, optional=True) for kind in ("clef", "prof", "enof")]
+        require(any(entries), "Missing aperture dimensions in tapt")
+        for entry in entries:
+            if entry is not None:
+                version(entry)
+                require(len(entry.body) == 12, f"Invalid {entry.kind} aperture dimensions")
     mdia = only(children, "mdia").children
     ordered(mdia, ["mdhd", "hdlr", "minf"])
     mdhd = only(mdia, "mdhd")

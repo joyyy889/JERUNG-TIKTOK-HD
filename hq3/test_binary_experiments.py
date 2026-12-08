@@ -113,3 +113,49 @@ class MediaTests(TestCase):
         report = json.loads((destination / "analysis_report.json").read_text())
         self.assertEqual(report["results"][0]["status"], "UNSUPPORTED")
         self.assertFalse((destination / "01_matrix_c.mov").exists())
+
+    def source_with_aperture(self, path, *, malformed=False):
+        with MediaFile(self.source) as source:
+            video = next(track for track in source.tracks if track.handler == "vide")
+            track = next(box for box in source.moov.children if box.kind == "trak"
+                         and video.boxes["mdhd"].start in range(box.start, box.start + box.size))
+            width, height = video.dimensions
+            dimensions = pack("III", 0, width << 16, height << 16)
+            aperture = Box("tapt", children=[
+                Box(kind, body=dimensions[:-4] if malformed and kind == "clef" else dimensions)
+                for kind in ("clef", "prof", "enof")
+            ])
+            track.children[:] = [box for box in track.children if box.kind != "tapt"]
+            track.children.append(aperture)
+            if source.moov.start < source.mdat.start:
+                delta = len(source.moov.encoded()) - source.moov.size
+                for media in source.tracks:
+                    set_offsets(media, [offset + delta for offset, _, _, _ in media.chunks])
+            with path.open("xb") as file:
+                for box in source.top:
+                    if box is source.moov:
+                        file.write(box.encoded())
+                    else:
+                        file.write(source.data[box.start:box.start + box.size])
+        return aperture.encoded()
+
+    def test_all_nine_methods_preserve_quicktime_track_aperture(self):
+        input_file = self.work / "aperture.mov"
+        original_aperture = self.source_with_aperture(input_file)
+        target = self.work / "aperture-results"
+        with patch.object(hq3_experiment, "decode_plan", return_value=(None, "decoder disabled in unit test")):
+            self.assertEqual(hq3_experiment.run(input_file, list(hq3_experiment.METHODS), 8, target), 0)
+        report = json.loads((target / "analysis_report.json").read_text())
+        self.assertEqual(len(report["results"]), 9)
+        for item in report["results"]:
+            self.assertEqual(item["structuralValidation"], "PASS")
+            with MediaFile(target / item["file"]) as output:
+                apertures = [child.encoded() for track in output.moov.children if track.kind == "trak"
+                             for child in track.children if child.kind == "tapt"]
+            self.assertEqual(apertures, [original_aperture])
+
+    def test_truncated_aperture_is_rejected(self):
+        input_file = self.work / "malformed-aperture.mov"
+        self.source_with_aperture(input_file, malformed=True)
+        with self.assertRaisesRegex(Invalid, "Invalid clef aperture dimensions"), MediaFile(input_file):
+            self.fail("Malformed tapt unexpectedly accepted")
