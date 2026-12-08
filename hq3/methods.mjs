@@ -57,7 +57,7 @@ export async function processMedia(method, input, output, workspace, stage, base
     stage(`Running the ${method.engine.toUpperCase()} core`);
     try {
       const result = await runCore(method.engine, input, base);
-      core = { base, result, meta: await probe(base) };
+      core = { base, result };
     } catch (error) {
       core = { error };
     }
@@ -66,7 +66,7 @@ export async function processMedia(method, input, output, workspace, stage, base
   if (core.error) throw core.error;
   if (patchRequested) {
     stage(`Applying KilatFrame ${method.variant}`);
-    const patch = await patchKilatFrame(core.base, output, method.variant, core.meta);
+    const patch = await patchKilatFrame(core.base, output, method.variant, { ...await probe(core.base), retainInvalid: true });
     return { core: core.result, patch };
   }
   stage('Copying the original engine output');

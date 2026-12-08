@@ -97,13 +97,13 @@ export async function probe(file) {
     primaries: video.color_primaries, transfer: video.color_transfer, matrix: video.color_space,
     range: video.color_range, pixelFormat: video.pix_fmt, streamSideData: video.side_data_list ?? []
   };
-  return { size, format, video, audio, hdr, container: await boxes(file, size) };
+  return { size, format, streams, video, audio, hdr, container: await boxes(file, size) };
 }
 
 async function packets(file, meta) {
   const streams = new Map([meta.video, ...meta.audio].map(({ index }) => [index, {
     hash: createHash('sha256'), timingHash: createHash('sha256'), prefixHash: createHash('sha256'), tail: [], origin: null, count: 0, gops: [], keyCount: 0, lastKey: null,
-    firstPts: null, endPts: null, lastDts: null, backwardsDts: 0, maxDtsGap: 0, missingHashes: 0
+    firstPts: null, endPts: null, lastDts: null, backwardsDts: 0, missingTimestamps: 0, maxDtsGap: 0, missingHashes: 0
   }]));
   const { stderr, code } = await run('ffprobe', ['-v', 'error', ...inputFlags, '-show_packets',
     '-show_data_hash', 'sha256', '-show_entries', 'packet=stream_index,pts_time,dts_time,duration_time,flags,data_hash',
@@ -120,6 +120,7 @@ async function packets(file, meta) {
       else track.missingHashes++;
       const pts = number(fields.pts_time);
       const dts = number(fields.dts_time);
+      if (pts === null || dts === null) track.missingTimestamps++;
       track.origin ??= dts ?? pts;
       const relative = value => value === null ? '' : Math.round((value - track.origin) * 1e6);
       track.timingHash.update(`${relative(pts)},${relative(dts)},${fields.duration_time ?? ''}\n`);

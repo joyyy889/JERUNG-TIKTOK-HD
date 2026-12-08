@@ -78,7 +78,7 @@ function near(a, b, tolerance) {
   return a == null || b == null || Math.abs(a - b) <= tolerance;
 }
 
-export function validatePreservedProperties(before, after, dimensions) {
+export function validatePreservedProperties(before, after, dimensions, fpsTolerance = 0.01) {
   const a = primaryVideo(before);
   const b = primaryVideo(after);
   if (!a || !b) throw new Error('Input or output has no video stream');
@@ -88,7 +88,7 @@ export function validatePreservedProperties(before, after, dimensions) {
   }
   const fpsA = parseRate(a.avg_frame_rate) ?? parseRate(a.r_frame_rate);
   const fpsB = parseRate(b.avg_frame_rate) ?? parseRate(b.r_frame_rate);
-  if (!near(fpsA, fpsB, 0.01)) throw new Error(`Frame rate changed: ${fpsA} -> ${fpsB}`);
+  if (!near(fpsA, fpsB, fpsTolerance + 1e-9)) throw new Error(`Frame rate changed: ${fpsA} -> ${fpsB}`);
   if (audioStreams(before).length > 0 && audioStreams(after).length === 0) {
     throw new Error('Audio stream was lost');
   }
@@ -309,7 +309,7 @@ async function verifyHevcCopy(input, output) {
     videoFrameCount: inputFrames.length, packetCount, timelineShift };
 }
 
-async function optimizeHevc(input, output, before) {
+async function optimizeHevc(input, output, before, { onGenerated, fpsTolerance }) {
   const source = primaryVideo(before);
   const streamCopy = source.codec_name === 'hevc';
   if (!streamCopy && source.codec_name !== 'h264') {
@@ -340,9 +340,10 @@ async function optimizeHevc(input, output, before) {
     ...(dolbyVision ? ['-strict', 'unofficial'] : []), '-movflags', '+faststart', output
   ]);
 
+  onGenerated();
   const after = await probe(output);
   const result = primaryVideo(after);
-  const properties = validatePreservedProperties(before, after);
+  const properties = validatePreservedProperties(before, after, undefined, fpsTolerance);
   if (result.codec_name !== 'hevc' || result.pix_fmt !== source.pix_fmt) {
     throw new Error('HQ output must be HEVC with the original pixel format');
   }
@@ -367,7 +368,7 @@ async function optimizeHevc(input, output, before) {
   };
 }
 
-export async function optimizeVideo(input, output, { method = 'jerung', resolution, kilatframe = 'V0' } = {}) {
+export async function optimizeVideo(input, output, { method = 'jerung', resolution, kilatframe = 'V0', experimentalValidation = false } = {}) {
   if (!['jerung', 'hdr', 'resize'].includes(method)) throw new Error(`Unknown processing method: ${method}`);
   if (!variants.includes(kilatframe) || (kilatframe !== 'V0' && (method !== 'jerung' || ENCODE_MODE !== 'hq-hevc'))) {
     throw new Error('KilatFrame requires the HQ HEVC method and a variant from V0 to V4');
@@ -388,6 +389,8 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
   const tempDir = await mkdtemp(path.join(path.dirname(outputPath), '.jerung-'));
   const tempPath = path.join(tempDir, 'output.mp4');
 
+  let generated = false;
+  const onGenerated = () => { generated = true; };
   try {
     if (method === 'hdr' || method === 'resize') {
       const source = primaryVideo(before);
@@ -412,14 +415,19 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
     }
 
     if (ENCODE_MODE === 'timestamp') {
-      const result = await optimizeTimestamp(inputPath, tempPath, before, {run, probe, ffmpeg: FFMPEG, ffprobe: FFPROBE});
+      const timestampRun = async (command, args, options) => {
+        const result = await run(command, args, options);
+        if (command === FFMPEG && args.at(-1) === tempPath) onGenerated();
+        return result;
+      };
+      const result = await optimizeTimestamp(inputPath, tempPath, before, {run: timestampRun, probe, ffmpeg: FFMPEG, ffprobe: FFPROBE});
       const outputBytes = (await stat(tempPath)).size;
       await rename(tempPath, outputPath);
       return {success:true, output:outputPath, inputBytes:inputStat.size, outputBytes, ...result};
     }
 
     if (ENCODE_MODE === 'hq-hevc') {
-      const result = await optimizeHevc(inputPath, tempPath, before);
+      const result = await optimizeHevc(inputPath, tempPath, before, { onGenerated, fpsTolerance: experimentalValidation ? 0.1 : 0.01 });
       const publishPath = kilatframe === 'V0' ? tempPath : path.join(tempDir, 'kilatframe.mp4');
       const patch = kilatframe === 'V0' ? undefined :
         await patchKilatFrame(tempPath, publishPath, kilatframe, { audio: audioStreams(await probe(tempPath)) });
@@ -494,6 +502,12 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
         }
       };
     }
+  } catch (error) {
+    if (!experimentalValidation || !generated) throw error;
+    const { size: outputBytes } = await stat(tempPath);
+    if (!outputBytes) throw error;
+    await rename(tempPath, outputPath);
+    return { success: true, output: outputPath, outputBytes, validationErrors: [error.message] };
   } finally {
     await rm(tempDir, { recursive: true, force: true });
   }

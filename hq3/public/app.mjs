@@ -297,7 +297,7 @@ function renderRun() {
   $('results-section').hidden = !current.results.length;
   const completed = current.results.filter(item => ['complete', 'failed'].includes(item.status)).length;
   $('run-stage').textContent = `${completed} of ${current.results.length} finished${current.stage && completed === 0 ? ' · ' + current.stage : ''}`;
-  $('zip').hidden = !!current.filesRemoved || !current.results.some(item => item.status === 'complete');
+  $('zip').hidden = !!current.filesRemoved || current.status !== 'completed';
   $('zip').href = endpoint(current.id) + '/zip';
   for (const item of current.results) {
     const method = methods.find(m => m.id === item.id) ?? {
@@ -318,7 +318,7 @@ function renderRun() {
       resultCards.set(item.id, view);
     }
     const outcome = item.observations.filter(o => !o.pending).at(-1)?.classification ?? item.classification;
-    view.badge.textContent = outcome ?? item.status;
+    view.badge.textContent = item.validation && item.status === 'complete' ? 'Output generated' : outcome ?? item.status;
     view.badge.classList.toggle('warn', outcome === 'Processing Failed' || outcome === 'Playback Issue');
     const timing = item.processMs !== undefined ? `Engine ${seconds(item.processMs / 1000)} · Total ${seconds(item.elapsedMs / 1000)}` :
       item.elapsedMs !== undefined ? `Elapsed ${seconds(item.elapsedMs / 1000)}` : '';
@@ -330,20 +330,23 @@ function renderRun() {
         actions.append(link('Download video', videoUrl + '?download'));
         view.media.append(clip(videoUrl), actions);
       }
-      if (item.comparison.issues.length) {
+      if (item.validation) view.media.append(node('p', `Playback validation: ${item.validation.status}`, { class: 'status' }));
+      const findings = [...(item.comparison?.issues ?? []), ...(item.validation?.warnings ?? [])];
+      if (findings.length) {
         const issues = node('ul', null, { class: 'issues' });
-        for (const issue of item.comparison.issues) issues.append(node('li', issue));
+        for (const issue of findings) issues.append(node('li', issue));
         view.media.append(issues);
       }
       if (item.fps?.expectedCadenceFps != null) {
         view.media.append(node('p', `Decoded cadence ${fps(item.fps.actualCadenceFps)} FPS · Expected ${fps(item.fps.expectedCadenceFps)} FPS`, { class: 'status' }));
       }
       const evidence = node('div');
-      evidence.append(comparisonTable(current.original, item.media), detail('Hashes, GOP, timestamps and container', dump({
-        engine: item.engine, structure: item.structure, comparison: item.comparison, fpsValidation: item.fps, versusV0: item.vsV0, source: current.original, output: item.media
+      if (item.media) evidence.append(comparisonTable(current.original, item.media));
+      evidence.append(detail('FFprobe metadata and validation diagnostics', dump({
+        engine: item.engine, validation: item.validation, structure: item.structure, comparison: item.comparison, fpsValidation: item.fps, versusV0: item.vsV0, source: current.original, output: item.media
       })));
       view.media.append(detail('Compare source and output', evidence));
-      if (!current.filesRemoved) view.media.append(detail('Record a TikTok checkpoint', observationForm(current, item)));
+      if (!current.filesRemoved && item.media?.decode) view.media.append(detail('Record a TikTok checkpoint', observationForm(current, item)));
       view.ready = true;
     }
     renderObservations(view.observations, item);

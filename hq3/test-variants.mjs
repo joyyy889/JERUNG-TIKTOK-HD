@@ -33,7 +33,7 @@ async function main(input, zip) {
         const { comparison, ...analysis } = await analyzeOutput(method, original, output, details, baselines);
         Object.assign(result, details, analysis, { vsSource: comparison });
         result.flags = comparison.issues;
-        result.status = result.flags.length ? 'flagged' : 'passed';
+        result.status = 'generated';
         result.video = filename;
       } catch (error) {
         result.status = 'failed';
@@ -42,8 +42,8 @@ async function main(input, zip) {
       }
       await logs(stem, result);
       summary.push({ method: id, engine, variant, status: result.status, video: result.video,
-        fps: result.fps, flags: result.flags, error: result.error, analysis: stem + '.json' });
-      console.log(`${name}: ${result.status}${result.error ? ' · ' + result.error : ''}`);
+        validation: result.validation, fps: result.fps, flags: result.flags, error: result.error, analysis: stem + '.json' });
+      console.log(`${name}: ${result.status}${result.validation ? ' · validation ' + result.validation.status : ''}${result.error ? ' · ' + result.error : ''}`);
     }
     await logs('summary', { source: path.basename(source), versions: {
       node: process.version,

@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, open, readdir, rm, stat, statfs } from 'node:fs/promises';
+import { writeFile, copyFile, mkdir, mkdtemp, open, readdir, rm, stat, statfs } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
 import { spawn } from 'node:child_process';
@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { tmpdir } from 'node:os';
 import { compare, inspect, probe } from './media.mjs';
 import { methods, processMedia } from './methods.mjs';
 import { analyzeOutput } from './kilat-analysis.mjs';
@@ -170,7 +171,7 @@ async function processRun(run) {
         save(run);
         Object.assign(item, await analyzeOutput(method, run.original, output, item.engine, baselines, stage));
         item.status = 'complete';
-        item.classification = item.comparison.issues.length ? 'Playback Issue' : 'Inconclusive';
+        item.classification = item.validation.status === 'failed' ? 'Playback Issue' : 'Inconclusive';
       } catch (error) {
         item.status = 'failed';
         item.classification = 'Processing Failed';
@@ -444,8 +445,12 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && action === 'zip') {
       if (run.filesRemoved) throw failure(410, 'Video files have been cleared');
       const files = run.results.filter(x => x.status === 'complete').map(x => resultPath(run, x));
-      if (!files.length) throw failure(409, 'No completed outputs');
+      if (run.status !== 'completed') throw failure(409, 'Wait for processing to finish before exporting');
       withReader(run, res);
+      temporary = await mkdtemp(path.join(tmpdir(), 'hq3-report-'));
+      const report = path.join(temporary, 'diagnostics.json');
+      await writeFile(report, JSON.stringify(run, null, 2));
+      files.push(report);
       const zip = spawn('zip', ['-q', '-0', '-j', '-', ...files], { stdio: ['ignore', 'pipe', 'ignore'] });
       zip.once('error', error => res.destroy(error));
       res.once('close', () => { if (zip.exitCode === null) zip.kill(); });
@@ -484,7 +489,7 @@ const server = createServer(async (req, res) => {
       reserve(latest, () => processRun(latest));
       return json(res, 202, latest);
     }
-    if (req.method === 'POST' && action === 'observe' && item?.status === 'complete') {
+    if (req.method === 'POST' && action === 'observe' && item?.status === 'complete' && item.media?.decode) {
       const phase = url.searchParams.get('phase');
       if (!phases.includes(phase)) throw failure(400, 'Choose a checkpoint');
       const notes = (url.searchParams.get('notes') || '').slice(0, 600);

@@ -52,3 +52,19 @@ test('real MP4 repeated inspection agrees on file, packet, frame and timeline ha
   modified.packets.tracks[after.video.index].timelineSha256 = 'changed';
   assert.equal(classify(before, modified), 'Inconclusive');
 });
+
+test('HQ1 downgrades a 0.1 FPS difference only when duration, frames and timestamps pass', () => {
+  const video = (fps, { duration = 7.8, frameCount = 234, backwardsDts = 0 } = {}) => ({
+    video: { index: 0, avg_frame_rate: String(fps) },
+    decode: { ok: true, cadenceFps: fps, frameCount, duration },
+    packets: { tracks: { 0: { count: frameCount, missingTimestamps: 0, backwardsDts, maxDtsGap: 0.04 } } }
+  });
+  const source = video(30);
+  for (const candidate of [
+    video(29.899), video(29.95, { frameCount: 233 }),
+    video(29.95, { duration: 8.1 }), video(29.95, { backwardsDts: 1 })
+  ]) assert.equal(validatePlaybackFps(source, candidate, 1, true).status, 'mismatch');
+  const warning = validatePlaybackFps(source, video(29.9), 1, true);
+  assert.equal(warning.status, 'warning');
+  assert.equal(warning.issues.length, 0);
+});

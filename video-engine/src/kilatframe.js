@@ -221,7 +221,7 @@ export async function inspectKilatFrame(file) {
   };
 }
 
-export async function patchKilatFrame(input, output, variant, { audio = [] } = {}) {
+export async function patchKilatFrame(input, output, variant, { audio = [], retainInvalid = false } = {}) {
   requireValid(variants.slice(1).includes(variant), 'choose V1, V2, V3, or V4');
   const data = await readMp4(input);
   const base = validate(data);
@@ -268,22 +268,28 @@ export async function patchKilatFrame(input, output, variant, { audio = [] } = {
   }
   if (dual) parts.push(secondary);
   const result = Buffer.concat(parts);
-  const checked = validate(result);
-  requireValid(checked.mdats[0].offset - primary.offset === shift, 'primary MDAT delta mismatch');
-  requireValid(checked.mdats.length === (dual ? 2 : 1) && (!dual || checked.mdats[1].size === 68),
-    'secondary MDAT size mismatch');
-  if (hidden) requireValid(checked.top.some(b => b.type === 'free' && b.size === hiddenSize &&
-    b.body.subarray(0, moovSize).equals(moov)), 'invalid hidden MOOV');
-  for (const [i, source] of base.tracks.entries()) {
-    const target = checked.tracks[i];
-    requireValid(target.chunks.length === source.chunks.length && target.sizes.length === source.sizes.length,
-      'sample or chunk count changed unexpectedly');
-    for (const [j, chunk] of source.chunks.entries()) {
-      const wanted = chunk.secondary ? secondaryOffset + 8 : chunk.offset + shift;
-      requireValid(target.chunks[j].offset === wanted && target.chunks[j].count === chunk.count, 'chunk offset mismatch');
+  let validationErrors;
+  try {
+    const checked = validate(result);
+    requireValid(checked.mdats[0].offset - primary.offset === shift, 'primary MDAT delta mismatch');
+    requireValid(checked.mdats.length === (dual ? 2 : 1) && (!dual || checked.mdats[1].size === 68),
+      'secondary MDAT size mismatch');
+    if (hidden) requireValid(checked.top.some(b => b.type === 'free' && b.size === hiddenSize &&
+      b.body.subarray(0, moovSize).equals(moov)), 'invalid hidden MOOV');
+    for (const [i, source] of base.tracks.entries()) {
+      const target = checked.tracks[i];
+      requireValid(target.chunks.length === source.chunks.length && target.sizes.length === source.sizes.length,
+        'sample or chunk count changed unexpectedly');
+      for (const [j, chunk] of source.chunks.entries()) {
+        const wanted = chunk.secondary ? secondaryOffset + 8 : chunk.offset + shift;
+        requireValid(target.chunks[j].offset === wanted && target.chunks[j].count === chunk.count, 'chunk offset mismatch');
+      }
     }
+  } catch (error) {
+    if (!retainInvalid) throw error;
+    validationErrors = [error.message];
   }
   await writeFile(output, result, { flag: 'wx' });
   return { variant, moovSize, freeSize: hiddenSize || null, primaryChunkOffsetDelta: shift,
-    secondaryMdatSize: dual ? 68 : null, audioSamplesReplaced: replace ? 4 : 0 };
+    secondaryMdatSize: dual ? 68 : null, audioSamplesReplaced: replace ? 4 : 0, validationErrors };
 }
