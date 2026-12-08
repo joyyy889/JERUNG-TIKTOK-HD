@@ -18,19 +18,19 @@ const descriptions = {
   V4: 'Apply both container patches and map the final four AAC samples to the secondary MDAT.'
 };
 
-export const methods = ['hq1', 'hq2'].flatMap(engine => variants.map(variant => ({
-  id: variant === 'V0' ? engine : `${engine}-${variant.toLowerCase()}`,
-  engine,
-  variant,
-  name: `JERUNG ${engine.toUpperCase()} · ${variant} ${titles[variant]}`,
-  operation: descriptions[variant] ?? (engine === 'hq1'
-    ? 'HEVC strict stream copy or H.264 to HEVC encoding with adaptive bitrate.'
-    : 'Original timestamp engine. Stream-copies A/V and intentionally changes playback timing.'),
-  available: true,
-  fields: {}
-})));
+export const methods = [
+  { id: 'original', engine: 'original', variant: null, name: 'Original Video',
+    operation: 'Byte-identical copy for the benchmark.' },
+  ...variants.map(variant => ({
+    id: variant === 'V0' ? 'hq1' : `hq1-${variant.toLowerCase()}`,
+    engine: 'hq1', variant, name: `JERUNG HQ1 · ${variant} ${titles[variant]}`,
+    operation: descriptions[variant] ?? 'HEVC strict stream copy or H.264 to HEVC encoding with adaptive bitrate.'
+  })),
+  { id: 'hq2', engine: 'hq2', variant: 'V0', name: 'JERUNG HQ2 · Original engine',
+    operation: 'Original timestamp engine. Stream-copies A/V and intentionally changes playback timing.' }
+];
 
-export async function runCore(engine, input, output) {
+async function runCore(engine, input, output) {
   if (!['hq1', 'hq2'].includes(engine)) throw new Error('Unknown JERUNG engine');
   const execution = await run(process.execPath, [hqEntry, input, output], {
     env: { JERUNG_ENCODE_MODE: engine === 'hq1' ? 'hq-hevc' : 'timestamp' }
@@ -40,15 +40,17 @@ export async function runCore(engine, input, output) {
   return result;
 }
 
-export async function runVariant(variant, base, output, meta) {
-  if (variant === 'V0') {
-    await copyFile(base, output);
-    return null;
-  }
-  return patchKilatFrame(base, output, variant, meta);
-}
-
 export async function processMedia(method, input, output, workspace, stage, baselines) {
+  if (method.id === 'original') {
+    stage('Copying the benchmark video');
+    await copyFile(input, output);
+    return { patch: null };
+  }
+  const patchRequested = method.variant !== 'V0';
+  if (patchRequested && (method.engine !== 'hq1' || !variants.slice(1).includes(method.variant))) {
+    throw new Error('KilatFrame variants are available only for HQ1');
+  }
+
   let core = baselines.get(method.engine);
   if (!core) {
     const base = `${workspace}/${method.engine}-base.mp4`;
@@ -62,6 +64,12 @@ export async function processMedia(method, input, output, workspace, stage, base
     baselines.set(method.engine, core);
   }
   if (core.error) throw core.error;
-  stage(method.variant === 'V0' ? 'Copying the original engine output' : `Applying KilatFrame ${method.variant}`);
-  return { core: core.result, patch: await runVariant(method.variant, core.base, output, core.meta), base: core.base };
+  if (patchRequested) {
+    stage(`Applying KilatFrame ${method.variant}`);
+    const patch = await patchKilatFrame(core.base, output, method.variant, core.meta);
+    return { core: core.result, patch };
+  }
+  stage('Copying the original engine output');
+  await copyFile(core.base, output);
+  return { core: core.result, patch: null };
 }

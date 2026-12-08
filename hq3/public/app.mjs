@@ -52,7 +52,7 @@ function renderMethods() {
     const card = node('article', null, { class: 'method' });
     const label = node('label');
     const checkbox = node('input', null, { type: 'checkbox' });
-    checkbox.checked = method.id === 'hq1';
+    checkbox.checked = ['original', 'hq1'].includes(method.id);
     checkbox.addEventListener('change', selection);
     label.append(checkbox, node('span', method.name));
     card.append(label, node('p', method.operation));
@@ -205,7 +205,7 @@ async function start() {
 function comparisonTable(a, b) {
   const display = meta => [
     `${meta.video.width} × ${meta.video.height}`, meta.video.display_aspect_ratio, meta.video.sample_aspect_ratio,
-    meta.video.r_frame_rate, meta.video.avg_frame_rate, fps(meta.decode?.actualFps),
+    meta.video.r_frame_rate, meta.video.avg_frame_rate, fps(meta.decode?.actualFps), fps(meta.decode?.cadenceFps),
     meta.video.codec_name, meta.audio.map(s => s.codec_name).join(', ') || 'None',
     bitrate(meta.video.bit_rate), bitrate(meta.format.bit_rate), bytes(meta.size),
     seconds(meta.format.duration), seconds(meta.video.duration), meta.video.nb_frames, meta.decode?.frameCount,
@@ -213,7 +213,7 @@ function comparisonTable(a, b) {
     meta.audio.length, meta.hdr.transfer ?? 'Unspecified', meta.decode?.ok ? 'Clean FFmpeg decode' : 'Check decode errors'
   ];
   const labels = ['Resolution', 'Display aspect', 'Sample aspect', 'FFprobe nominal FPS', 'Declared average FPS',
-    'Decoded FPS', 'Video codec', 'Audio codecs', 'Video bitrate', 'Container bitrate', 'Size',
+    'Decoded average FPS', 'Decoded cadence FPS', 'Video codec', 'Audio codecs', 'Video bitrate', 'Container bitrate', 'Size',
     'Container duration', 'Video duration', 'Declared frames', 'Decoded frames', 'Keyframes', 'Video time base',
     'Audio tracks', 'Transfer', 'Decoder status'];
   const left = display(a);
@@ -335,9 +335,12 @@ function renderRun() {
         for (const issue of item.comparison.issues) issues.append(node('li', issue));
         view.media.append(issues);
       }
+      if (item.fps?.expectedCadenceFps != null) {
+        view.media.append(node('p', `Decoded cadence ${fps(item.fps.actualCadenceFps)} FPS · Expected ${fps(item.fps.expectedCadenceFps)} FPS`, { class: 'status' }));
+      }
       const evidence = node('div');
       evidence.append(comparisonTable(current.original, item.media), detail('Hashes, GOP, timestamps and container', dump({
-        engine: item.engine, structure: item.structure, comparison: item.comparison, versusV0: item.vsV0, source: current.original, output: item.media
+        engine: item.engine, structure: item.structure, comparison: item.comparison, fpsValidation: item.fps, versusV0: item.vsV0, source: current.original, output: item.media
       })));
       view.media.append(detail('Compare source and output', evidence));
       if (!current.filesRemoved) view.media.append(detail('Record a TikTok checkpoint', observationForm(current, item)));

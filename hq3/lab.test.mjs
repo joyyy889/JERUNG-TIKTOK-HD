@@ -2,16 +2,27 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
 import { compare, inspect } from './media.mjs';
-import { methods } from './methods.mjs';
+import { validatePlaybackFps } from './kilat-analysis.mjs';
+import { methods, processMedia } from './methods.mjs';
 import { classify, tiktokUrl } from './tiktok.mjs';
 
-test('only the two JERUNG cores and their explicit variants are selectable', () => {
-  assert.equal(methods.length, 10);
-  for (const engine of ['hq1', 'hq2']) {
-    const family = methods.filter(method => method.engine === engine);
-    assert.deepEqual(family.map(method => method.variant), ['V0', 'V1', 'V2', 'V3', 'V4']);
-    assert.equal(family[0].id, engine);
-  }
+test('the catalog includes the benchmark, HQ1 V0–V4 and HQ2 V0 alone', async () => {
+  assert.deepEqual(methods.map(method => method.id), ['original', 'hq1', 'hq1-v1', 'hq1-v2', 'hq1-v3', 'hq1-v4', 'hq2']);
+  await assert.rejects(
+    processMedia({ engine: 'hq2', variant: 'V4' }),
+    /KilatFrame variants are available only for HQ1/
+  );
+});
+
+test('FPS validation uses decoded presentation cadence and the engine scale', () => {
+  const clip = (cadenceFps, frameCount = 234) => ({ decode: { ok: true, cadenceFps, frameCount } });
+  const source = clip(30);
+  assert.equal(validatePlaybackFps(source, clip(30), 1).status, 'match');
+  assert.equal(validatePlaybackFps(source, clip(15), 2).status, 'match');
+  assert.equal(validatePlaybackFps(source, clip(12), 2).status, 'mismatch');
+  assert.equal(validatePlaybackFps(source, clip(15), 1).status, 'mismatch');
+  assert.equal(validatePlaybackFps(source, clip(15, 233), 2).status, 'mismatch');
+  assert.equal(validatePlaybackFps(clip(null, 1), clip(null, 1), 1).status, 'unavailable');
 });
 
 test('only recognized TikTok links can be submitted to TikWM', () => {

@@ -1,12 +1,12 @@
 # JERUNG HQ3 R&D Lab
 
-HQ3 compares two independent JERUNG cores and four explicit KilatFrame container patches for each core. V0 runs the corresponding engine without a patch. The web workbench selects HQ1 V0 by default. Choosing a patched option or running the terminal matrix opts into the experiments.
+HQ3 compares the byte-identical Original Video benchmark, HQ1 V0–V4, and the original HQ2 engine. The workbench selects Original Video and HQ1 V0 by default. Choosing an HQ1 patch or running the terminal matrix opts into the experiments.
 
 ## Codespaces
 
 Create or update a Codespace from `jerung-hq-engine-3`. The dev container installs FFmpeg, FFprobe, and Info-ZIP and includes Node.js 24. Rebuild the container if the tools are absent. Local Linux uses the same tools and needs an FFmpeg build with libx265.
 
-Test all ten outputs from the same MP4 or MOV with one command from the repository root:
+Test all seven outputs from the same MP4 or MOV with one command from the repository root:
 
 ```bash
 npm run test:kilatframe -- /path/to/source.mp4 /tmp/kilatframe-results.zip
@@ -19,14 +19,14 @@ For the private web workbench, run `npm start`, then open the forwarded HTTPS po
 ## Engine cores
 
 - **HQ1** retains its adaptive-bitrate H.264-to-HEVC and strict HEVC stream-copy paths. H.264 encoding uses a closed 30-frame GOP, zero B-frames and video track timescale equal to FPS when packet timestamps establish integer CFR. HEVC verifies per-track packets and timestamps, codec configuration, HDR and Dolby Vision signaling, and decoded frames. Multitrack dual-layer HEVC is rejected.
-- **HQ2** uses its original timestamp module. It copies the primary video and optional AAC and changes playback duration and video FPS. On the representative sample it produced slow motion even at V0. That receives a timing flag in all HQ2 variants.
-- Each engine runs once per source for the terminal matrix or a web run. V1–V4 patch that engine's V0 bytes independently.
+- **HQ2** uses its original timestamp module. It copies the primary video and optional AAC and changes playback duration and video FPS. HQ3 checks its decoded cadence against half of the source rate, the expected result of its original 2× timestamp scaling.
+- Each engine runs once per source for the terminal matrix or a web run. V1–V4 independently patch the same HQ1 V0 output.
 
 ## Container variants
 
 | Variant | Hidden MOOV | Secondary MDAT | Audio sample table |
 | --- | --- | --- | --- |
-| V0 | — | — | Core output |
+| V0 | — | — | Unpatched HQ1 output |
 | V1 | FREE of size `MOOV_size + 20` | — | Original audio samples |
 | V2 | — | 68 bytes | Four valid AAC-LC silence units are present and unreferenced |
 | V3 | FREE of size `MOOV_size + 20` | 68 bytes | Same audio mapping as V2 |
@@ -38,9 +38,9 @@ V2–V4 require mono or stereo AAC-LC. V4 requires a single audio track with at 
 
 ## Evidence and test results
 
-The report includes video and audio decoder outcomes, packet and codec configuration hashes, decoded video hashes, FPS, frame count, timestamps and GOPs, A/V offsets, HDR and Dolby Vision side data, top-level boxes, and per-track chunk offsets. V1–V4 are also compared with their own V0. V4 verifies the audio prefix up to the last four packets and the original audio timeline.
+The report includes video and audio decoder outcomes, packet and codec configuration hashes, decoded video hashes, FPS, frame count, timestamps and GOPs, A/V offsets, HDR and Dolby Vision side data, top-level boxes, and per-track chunk offsets. FPS validation uses the decoded presentation interval from the first to last frame. This avoids counting the final frame's duration in the cadence check. The report still includes decoded average FPS for playback duration and FFprobe's declared rates. An unexpected frame-count or cadence change is flagged. V1–V4 are also compared with HQ1 V0. V4 verifies the audio prefix up to the last four packets and the original audio timeline.
 
-The ten-output matrix was tested on a 320×240, 30 FPS H.264/AAC MP4. HQ1 V0–V4 decoded cleanly. HQ2 V0–V4 decoded cleanly and were flagged for the core's expected timing change. All patched variants retained their V0 video packet hashes, decoded video and video timing. Both V4 outputs changed the last four audio packets and passed audio decoding. HQ1 strict HEVC also passed real Dolby Vision Profile 5 and 8.1 fixtures. [MP4 test footage](https://raw.githubusercontent.com/mdn/learning-area/main/html/multimedia-and-embedding/video-and-audio-content/rabbit320.mp4) · [Dolby Vision fixtures](https://fate-suite.ffmpeg.org/mov/)
+The seven-output matrix was tested on a 320×240, 30 FPS H.264/AAC MP4. The benchmark matched the source byte for byte. HQ1 V0–V4 decoded at a 30 FPS cadence. Original HQ2 decoded at the expected 15 FPS cadence. All outputs decoded successfully. HQ1's patched outputs retained the V0 video packet hashes, decoded video and video timing. V4 changed the last four audio packets and passed audio decoding. HQ1 strict HEVC also passed real Dolby Vision Profile 5 and 8.1 fixtures. [MP4 test footage](https://raw.githubusercontent.com/mdn/learning-area/main/html/multimedia-and-embedding/video-and-audio-content/rabbit320.mp4) · [Dolby Vision fixtures](https://fate-suite.ffmpeg.org/mov/)
 
 ```bash
 HQ3_TEST_VIDEO=/path/to/source.mp4 npm test

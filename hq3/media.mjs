@@ -159,6 +159,8 @@ async function decode(file, video) {
   let duration;
   let firstPts;
   let endPts;
+  let lastPts;
+  let timedFrames = 0;
   let timebase;
   const { stderr, code } = await run('ffmpeg', ['-nostdin', '-v', 'error', '-threads', '2', ...inputFlags,
     '-i', file, '-map', `0:${video.index}`, '-fps_mode', 'passthrough',
@@ -174,13 +176,17 @@ async function decode(file, video) {
       longestRepeatedRun = Math.max(longestRepeatedRun, runLength);
       lastHash = hash;
       if (timebase && number(pts) !== null) {
+        timedFrames++;
         firstPts = Math.min(firstPts ?? Number(pts), Number(pts));
+        lastPts = Math.max(lastPts ?? Number(pts), Number(pts));
         endPts = Math.max(endPts ?? -Infinity, Number(pts) + (number(ticks) ?? 0));
         duration = (endPts - firstPts) * timebase;
       }
     }
   });
-  return { ok: code === 0 && !stderr && frameCount > 0, code, errors: stderr || null,
+  const presentationSpan = timedFrames === frameCount && lastPts > firstPts ? (lastPts - firstPts) * timebase : null;
+  return { presentationSpan, cadenceFps: presentationSpan ? (frameCount - 1) / presentationSpan : null,
+    ok: code === 0 && !stderr && frameCount > 0, code, errors: stderr || null,
     frameCount, duration, actualFps: duration > 0 ? frameCount / duration : null,
     longestRepeatedRun, pixelSha256: frameCount ? fullHash.digest('hex') : null };
 }
@@ -217,12 +223,12 @@ export async function inspect(file, stage = () => {}) {
       startDeltaSeconds: offset(track.firstPts, video.firstPts),
       endDeltaSeconds: offset(track.endPts, video.endPts) };
   });
-  meta.fileSha256 = await fileHash(file);
+  meta.fileSha256 = await sha256File(file);
   return meta;
 }
 
 function offset(a, b) { return a === null || b === null ? null : a - b; }
-async function fileHash(file) {
+export async function sha256File(file) {
   const hash = createHash('sha256');
   for await (const bytes of createReadStream(file)) hash.update(bytes);
   return hash.digest('hex');
@@ -231,7 +237,7 @@ async function fileHash(file) {
 const payload = (meta, stream) => meta.packets?.tracks?.[stream.index];
 function equalHash(a, b) { return a && b ? a === b : null; }
 
-export function compare(before, after) {
+export function compare(before, after, { expectedTimingScale } = {}) {
   const v1 = payload(before, before.video);
   const v2 = payload(after, after.video);
   const a = before.decode;
@@ -244,8 +250,11 @@ export function compare(before, after) {
     if (!audio.ok) issues.push(`FFmpeg audio decoding failed for stream ${audio.index}`);
   }
   if (after.packets?.error) issues.push('FFprobe reported packet-read errors');
-  if (v2?.backwardsDts || v2?.maxDtsGap > 0.5) issues.push('Video decode timestamp discontinuity or gap over 500 ms');
-  if (a?.actualFps && b?.actualFps && b.actualFps < a.actualFps * 0.8 &&
+  const expectedMaxGap = expectedTimingScale && v1 ? v1.maxDtsGap * expectedTimingScale + 0.002 : 0;
+  if (v2?.backwardsDts || v2?.maxDtsGap > Math.max(0.5, expectedMaxGap)) {
+    issues.push('Unexpected video decode timestamp discontinuity or gap over 500 ms');
+  }
+  if (expectedTimingScale === undefined && a?.actualFps && b?.actualFps && b.actualFps < a.actualFps * 0.8 &&
       b.duration > a.duration * 1.15) issues.push('Possible slow motion relative to source');
   if (b?.actualFps && b.longestRepeatedRun >= b.actualFps &&
       b.longestRepeatedRun > (a?.longestRepeatedRun ?? 0)) issues.push('New run of identical decoded frames lasting about a second or more');

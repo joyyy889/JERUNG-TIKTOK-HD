@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { compare, inspect, probe } from './media.mjs';
 import { methods, processMedia } from './methods.mjs';
-import { containerEvidence, patchIssues } from './kilat-analysis.mjs';
+import { analyzeOutput } from './kilat-analysis.mjs';
 import { classify, rendition, tiktokUrl, tikwm } from './tiktok.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -162,22 +162,13 @@ async function processRun(run) {
         item.status = 'processing';
         stage('Running the selected engine');
         const method = methods.find(candidate => candidate.id === item.id);
-        const { base, ...details } = await processMedia(method, sourcePath(run), resultPath(run, item), workspace, stage, baselines);
-        item.engine = details;
+        const output = resultPath(run, item);
+        item.engine = await processMedia(method, sourcePath(run), output, workspace, stage, baselines);
         item.processMs = Date.now() - begin;
         item.status = 'verifying';
         item.stage = 'Verifying output';
         save(run);
-        const baseline = baselines.get(method.engine);
-        baseline.analysis ??= await inspect(base, stage);
-        item.media = method.variant === 'V0' ? baseline.analysis : await inspect(resultPath(run, item), stage);
-        item.structure = await containerEvidence(resultPath(run, item));
-        item.comparison = compare(run.original, item.media);
-        if (method.variant !== 'V0') {
-          item.vsV0 = patchIssues(baseline.analysis, item.media, method.variant);
-          item.comparison.issues = [...new Set([...item.comparison.issues, ...item.vsV0.issues])];
-        }
-        if (item.structure.structureError) item.comparison.issues.push(item.structure.structureError);
+        Object.assign(item, await analyzeOutput(method, run.original, output, item.engine, baselines, stage));
         item.status = 'complete';
         item.classification = item.comparison.issues.length ? 'Playback Issue' : 'Inconclusive';
       } catch (error) {
@@ -483,7 +474,7 @@ const server = createServer(async (req, res) => {
       if (!ids.length || ids.length > methods.length) throw failure(400, 'Select at least one method');
       try {
         latest.results = ids.map(id => {
-          const method = methods.find(x => x.id === id && x.available);
+          const method = methods.find(x => x.id === id);
           if (!method) throw new Error('An unavailable method was selected');
           return { id, status: 'queued', observations: [] };
         });

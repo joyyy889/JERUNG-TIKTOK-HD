@@ -1,11 +1,10 @@
 import { constants } from 'node:fs';
-import { copyFile, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { variants } from '../video-engine/src/kilatframe.js';
-import { containerEvidence, patchIssues } from './kilat-analysis.mjs';
-import { compare, inspect, run } from './media.mjs';
-import { runCore, runVariant } from './methods.mjs';
+import { analyzeOutput, containerEvidence } from './kilat-analysis.mjs';
+import { inspect, run } from './media.mjs';
+import { methods, processMedia } from './methods.mjs';
 
 async function main(input, zip) {
   if (!input || !/\.(mp4|mov)$/i.test(input) || (zip && !/\.zip$/i.test(zip))) {
@@ -20,50 +19,37 @@ async function main(input, zip) {
     const original = await inspect(source);
     await logs('source-analysis', { input: path.basename(source), media: original, ...await containerEvidence(source) });
     const summary = [];
-    for (const engine of ['hq1', 'hq2']) {
-      const baseline = target(`${engine}-V0.mp4`);
-      let core;
-      let before;
-      let coreError;
+    const workspace = target('baselines');
+    await mkdir(workspace);
+    const baselines = new Map();
+    for (const method of methods) {
+      const { id, engine, variant, name } = method;
+      const stem = id === 'original' ? id : `${engine}-${variant}`;
+      const filename = stem + (id === 'original' ? path.extname(source).toLowerCase() : '.mp4');
+      const output = target(filename);
+      const result = { method: id, engine, variant };
       try {
-        core = await runCore(engine, source, baseline);
-        before = await inspect(baseline);
+        const details = await processMedia(method, source, output, workspace, () => {}, baselines);
+        const { comparison, ...analysis } = await analyzeOutput(method, original, output, details, baselines);
+        Object.assign(result, details, analysis, { vsSource: comparison });
+        result.flags = comparison.issues;
+        result.status = result.flags.length ? 'flagged' : 'passed';
+        result.video = filename;
       } catch (error) {
-        coreError = error;
+        result.status = 'failed';
+        result.error = error.message;
+        await rm(output, { force: true });
       }
-      for (const variant of variants) {
-        const name = `${engine}-${variant}`;
-        const output = target(name + '.mp4');
-        const result = { engine, variant, core };
-        try {
-          if (coreError) throw coreError;
-          result.patch = variant === 'V0' ? null : await runVariant(variant, baseline, output, before);
-          result.media = variant === 'V0' ? before : await inspect(output);
-          Object.assign(result, await containerEvidence(output));
-          result.vsSource = compare(original, result.media);
-          result.vsV0 = variant === 'V0' ? null : patchIssues(before, result.media, variant);
-          result.flags = [...new Set([
-            ...result.vsSource.issues, ...(result.vsV0?.issues ?? []),
-            ...(result.structureError ? [result.structureError] : [])
-          ])];
-          result.status = result.flags.length ? 'flagged' : 'passed';
-          result.video = name + '.mp4';
-        } catch (error) {
-          result.status = 'failed';
-          result.error = error.message;
-          await rm(output, { force: true });
-        }
-        await logs(name, result);
-        summary.push({ engine, variant, status: result.status, video: result.video,
-          flags: result.flags, error: result.error, analysis: name + '.json' });
-        console.log(`${engine.toUpperCase()} ${variant}: ${result.status}${result.error ? ' · ' + result.error : ''}`);
-      }
+      await logs(stem, result);
+      summary.push({ method: id, engine, variant, status: result.status, video: result.video,
+        fps: result.fps, flags: result.flags, error: result.error, analysis: stem + '.json' });
+      console.log(`${name}: ${result.status}${result.error ? ' · ' + result.error : ''}`);
     }
     await logs('summary', { source: path.basename(source), versions: {
       node: process.version,
       ffmpeg: (await run('ffmpeg', ['-version'])).stdout.split('\n')[0]
     }, results: summary });
-    const files = (await readdir(work)).map(target);
+    const files = (await readdir(work, { withFileTypes: true })).filter(file => file.isFile()).map(file => target(file.name));
     await run('zip', ['-q', '-0', '-j', target('result.zip'), ...files]);
     await copyFile(target('result.zip'), archive, constants.COPYFILE_EXCL);
     console.log(`Archive: ${archive}`);
