@@ -48,48 +48,21 @@ const resultCards = new Map();
 
 function renderMethods() {
   const list = node('div', null, { class: 'method-list' });
-  const unavailable = node('ul');
   for (const method of methods) {
-    if (!method.available) {
-      unavailable.append(node('li', `${method.name} · ${method.reason}`));
-      continue;
-    }
     const card = node('article', null, { class: 'method' });
     const label = node('label');
     const checkbox = node('input', null, { type: 'checkbox' });
-    checkbox.checked = method.id === 'original';
+    checkbox.checked = method.id === 'hq1';
     checkbox.addEventListener('change', selection);
     label.append(checkbox, node('span', method.name));
     card.append(label, node('p', method.operation));
-    const advanced = node('div');
-    const fields = new Map();
-    for (const [key, field] of Object.entries(method.fields)) {
-      const label = node('label', key);
-      const input = field.choices ? node('select') : node('input', null, {
-        type: field.pattern ? 'text' : 'number',
-        ...(field.min !== undefined && { min: field.min, max: field.max, step: field.integer ? 1 : 'any' }),
-        ...(field.pattern && { pattern: field.pattern }),
-        ...(field.optional && { placeholder: 'Automatic' })
-      });
-      if (field.choices) for (const choice of field.choices) input.append(node('option', choice, { value: choice }));
-      if (field.value !== null) input.value = field.value;
-      label.append(input);
-      advanced.append(label);
-      fields.set(key, input);
-    }
-    if (fields.size) card.append(detail('Advanced settings', advanced));
-    methodControls.set(method.id, { checkbox, fields, method });
+    methodControls.set(method.id, { checkbox, method });
     list.append(card);
   }
-  const unavailableSection = detail('Unavailable upstream methods', unavailable);
-  unavailableSection.className = 'unavailable';
-  $('methods').replaceChildren(list, unavailableSection);
+  $('methods').replaceChildren(list);
   selection();
 }
 function selection() {
-  for (const { checkbox, method } of methodControls.values()) {
-    checkbox.disabled = !!(current && method.input && method.input !== current.ext);
-  }
   const selected = [...methodControls.values()].filter(({ checkbox }) => checkbox.checked && !checkbox.disabled);
   $('selected').textContent = `${selected.length} selected`;
   $('reuse').hidden = current?.status !== 'completed' || !!current.filesRemoved;
@@ -218,27 +191,13 @@ async function refresh() {
 async function start() {
   const controls = selection();
   if (!controls.length || !current) return;
-  const options = {};
-  const ids = [];
-  for (const { fields, method } of controls) {
-    ids.push(method.id);
-    const values = {};
-    for (const [key, input] of fields) {
-      if (!input.checkValidity()) {
-        input.closest('details').open = true;
-        input.reportValidity();
-        return;
-      }
-      values[key] = input.type === 'number' ? (input.value === '' ? null : Number(input.value)) : input.value;
-    }
-    options[method.id] = values;
-  }
+  const ids = controls.map(({ method }) => method.id);
   const id = current.id;
   $('start').disabled = true;
   notice();
   try {
     const run = await api(endpoint(id) + '/start', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ methods: ids, options })
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ methods: ids })
     });
     if (current?.id === id) selectRun(run);
   } catch (error) { notice(error.message); selection(); }
@@ -341,8 +300,9 @@ function renderRun() {
   $('zip').hidden = !!current.filesRemoved || !current.results.some(item => item.status === 'complete');
   $('zip').href = endpoint(current.id) + '/zip';
   for (const item of current.results) {
-    const method = methods.find(m => m.id === item.id);
-    if (!method) continue;
+    const method = methods.find(m => m.id === item.id) ?? {
+      name: item.id, operation: 'Archived result'
+    };
     let view = resultCards.get(item.id);
     if (!view) {
       const card = node('article', null, { class: 'result' });
@@ -377,7 +337,7 @@ function renderRun() {
       }
       const evidence = node('div');
       evidence.append(comparisonTable(current.original, item.media), detail('Hashes, GOP, timestamps and container', dump({
-        configuration: item.options, comparison: item.comparison, source: current.original, output: item.media
+        engine: item.engine, structure: item.structure, comparison: item.comparison, versusV0: item.vsV0, source: current.original, output: item.media
       })));
       view.media.append(detail('Compare source and output', evidence));
       if (!current.filesRemoved) view.media.append(detail('Record a TikTok checkpoint', observationForm(current, item)));

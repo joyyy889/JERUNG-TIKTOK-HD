@@ -9,7 +9,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { compare, inspect, probe } from './media.mjs';
-import { methods, processMedia, settings, verifyHevcRemux } from './methods.mjs';
+import { methods, processMedia } from './methods.mjs';
+import { containerEvidence, patchIssues } from './kilat-analysis.mjs';
 import { classify, rendition, tiktokUrl, tikwm } from './tiktok.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -142,11 +143,13 @@ setInterval(() => void cleanup().catch(console.error), 3600_000).unref();
 async function processRun(run) {
   run.status = 'running';
   save(run);
+  const baselines = new Map();
+  let workspace;
   try {
+    workspace = await mkdtemp(path.join(folder(run), 'work-'));
     run.original = await inspect(sourcePath(run), stage => { run.stage = stage; save(run); });
     for (const item of run.results) {
       const begin = Date.now();
-      let workspace;
       let lastUpdate = 0;
       const stage = message => {
         if (Date.now() - lastUpdate < 400) return;
@@ -156,30 +159,34 @@ async function processRun(run) {
       };
       try {
         await space();
-        workspace = await mkdtemp(path.join(folder(run), 'work-'));
         item.status = 'processing';
         stage('Running the selected engine');
-        await processMedia(item.id, sourcePath(run), resultPath(run, item), run.original, item.options, stage, workspace);
+        const method = methods.find(candidate => candidate.id === item.id);
+        const { base, ...details } = await processMedia(method, sourcePath(run), resultPath(run, item), workspace, stage, baselines);
+        item.engine = details;
         item.processMs = Date.now() - begin;
         item.status = 'verifying';
         item.stage = 'Verifying output';
         save(run);
-        item.media = item.id === 'original' ? run.original : await inspect(resultPath(run, item), stage);
+        const baseline = baselines.get(method.engine);
+        baseline.analysis ??= await inspect(base, stage);
+        item.media = method.variant === 'V0' ? baseline.analysis : await inspect(resultPath(run, item), stage);
+        item.structure = await containerEvidence(resultPath(run, item));
         item.comparison = compare(run.original, item.media);
-        if (item.id === 'hevc-av-copy') verifyHevcRemux(run.original, item.media, item.comparison);
+        if (method.variant !== 'V0') {
+          item.vsV0 = patchIssues(baseline.analysis, item.media, method.variant);
+          item.comparison.issues = [...new Set([...item.comparison.issues, ...item.vsV0.issues])];
+        }
+        if (item.structure.structureError) item.comparison.issues.push(item.structure.structureError);
         item.status = 'complete';
         item.classification = item.comparison.issues.length ? 'Playback Issue' : 'Inconclusive';
       } catch (error) {
         item.status = 'failed';
         item.classification = 'Processing Failed';
         item.error = error.message.slice(-1800);
-        if (item.id === 'hq1' && item.error.includes('Compressed packet hashes differ')) {
-          item.error = 'HQ1 rejected this HEVC remux because its file-wide packet comparison changed. Track selection, packet interleaving, or changes to packet bytes can trigger this check. Try HQ3 · Verified HEVC A/V remux as a separate test. It checks the retained streams individually.';
-        }
         await rm(resultPath(run, item), { force: true });
       } finally {
         item.elapsedMs = Date.now() - begin;
-        if (workspace) await rm(workspace, { recursive: true, force: true });
         delete item.stage;
         save(run);
       }
@@ -189,6 +196,7 @@ async function processRun(run) {
       Object.assign(item, { status: 'failed', classification: 'Processing Failed', error: error.message.slice(-1800) });
     }
   } finally {
+    if (workspace) await rm(workspace, { recursive: true, force: true }).catch(console.error);
     run.status = 'completed';
     run.finished = Date.now();
     delete run.stage;
@@ -477,7 +485,7 @@ const server = createServer(async (req, res) => {
         latest.results = ids.map(id => {
           const method = methods.find(x => x.id === id && x.available);
           if (!method) throw new Error('An unavailable method was selected');
-          return { id, status: 'queued', options: settings(method, payload.options?.[id]), observations: [] };
+          return { id, status: 'queued', observations: [] };
         });
       } catch (error) { throw failure(400, error.message); }
       latest.status = 'queued';

@@ -2,6 +2,12 @@
   "name": "jerung-hq3-lab",
   "private": true,
   "type": "module",
-  "engines": {"node": ">=24"},
-  "scripts": {"start": "node hq3/server.mjs", "test": "node --test hq3/*.test.mjs"}
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node hq3/server.mjs",
+    "test": "node --test hq3/*.test.mjs",
+    "test:kilatframe": "node hq3/test-variants.mjs"
+  }
 }

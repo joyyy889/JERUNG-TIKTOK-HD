@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { access, mkdir, mkdtemp, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { patchKilatFrame, variants } from './kilatframe.js';
 import { optimizeTimestamp } from './timestamp.js';
 import { buildHdrEncoding, validateHdrOutput } from './hdr.js';
 import { buildResizeEncoding, resizeDimensions, validateResizeOutput } from './resize.js';
@@ -148,9 +149,9 @@ async function packetHashes(file) {
   return (parsed.packets ?? []).map(packet => `${packet.codec_type}:${packet.data_hash ?? 'missing'}`);
 }
 
-async function frameHashes(file) {
+async function frameHashes(file, strict = false) {
   const { stdout } = await run(FFMPEG, [
-    '-v', 'error', '-i', file, '-map', '0:v:0', '-f', 'framemd5', '-'
+    '-v', 'error', ...(strict ? ['-xerror'] : []), '-i', file, '-map', '0:v:0', '-f', 'framemd5', '-'
   ], { timeoutMs: TIMEOUT_MS, maxOutput: 64 * 1024 * 1024 });
   return stdout.split(/\r?\n/)
     .filter(line => line && !line.startsWith('#'))
@@ -236,28 +237,107 @@ export function chooseHevcBitrate(video) {
   return Math.round(Math.max(100_000, pixelsPerSecond * 0.08, Math.min(pixelsPerSecond * 0.4, estimate)));
 }
 
+async function trackPackets(file, index) {
+  const { stdout, stderr } = await run(FFPROBE, [
+    '-v', 'error', '-select_streams', String(index), '-show_packets', '-show_data_hash', 'sha256',
+    '-show_entries', 'packet=pts_time,dts_time,duration_time,data_hash', '-of', 'json', file
+  ], { maxOutput: 64 * 1024 * 1024 });
+  if (stderr) throw new Error(`Packet inspection failed: ${stderr.trim()}`);
+  return JSON.parse(stdout).packets ?? [];
+}
+
+async function integerCfr(file, video) {
+  const fps = parseRate(video.r_frame_rate);
+  if (!Number.isInteger(fps) || fps <= 0 || fps > 1000) return null;
+  const packets = await trackPackets(file, video.index);
+  const pts = packets.map(packet => Number(packet.pts_time ?? NaN)).sort((a, b) => a - b);
+  return pts.length > 1 && pts.every((time, i) =>
+    Number.isFinite(time) && (!i || Math.abs(time - pts[i - 1] - 1 / fps) <= 0.0000011)) ? fps : null;
+}
+
+async function streamDetails(file) {
+  const { stdout } = await run(FFPROBE, [
+    '-v', 'error', '-show_streams', '-show_data_hash', 'sha256', '-of', 'json', file
+  ]);
+  return JSON.parse(stdout).streams;
+}
+
+async function verifyHevcCopy(input, output) {
+  const before = await streamDetails(input);
+  const after = await streamDetails(output);
+  const media = streams => streams.filter(s => ['video', 'audio'].includes(s.codec_type));
+  const inputStreams = media(before);
+  const outputStreams = media(after);
+  if (inputStreams.length !== outputStreams.length) throw new Error('HEVC copy changed the A/V track count');
+  let timelineShift;
+  let packetCount = 0;
+  const ordered = streams => ['video', 'audio'].flatMap(type => streams.filter(s => s.codec_type === type));
+  for (const [i, source] of ordered(inputStreams).entries()) {
+    const target = ordered(outputStreams)[i];
+    for (const field of ['codec_name', 'codec_tag_string', 'profile', 'extradata_hash', 'sample_aspect_ratio',
+      'sample_rate', 'channels', 'channel_layout', 'color_range', 'color_space', 'color_transfer', 'color_primaries']) {
+      if (source[field] !== target[field]) throw new Error(`HEVC copy changed stream ${i} ${field}`);
+    }
+    if (JSON.stringify(source.side_data_list ?? []) !== JSON.stringify(target.side_data_list ?? [])) {
+      throw new Error(`HEVC copy changed stream ${i} side data, including possible HDR/Dolby Vision signaling`);
+    }
+    const a = await trackPackets(input, source.index);
+    const b = await trackPackets(output, target.index);
+    if (!a.length || a.length !== b.length) throw new Error(`HEVC copy changed stream ${i} packet count`);
+    for (const [index, packet] of a.entries()) {
+      const other = b[index];
+      if (!packet.data_hash || packet.data_hash !== other.data_hash) {
+        throw new Error(`HEVC copy changed stream ${i} payload at packet ${index}`);
+      }
+      for (const key of ['pts_time', 'dts_time', 'duration_time']) {
+        if (packet[key] === undefined && other[key] === undefined) continue;
+        const difference = Number(other[key]) - Number(packet[key]);
+        if (key !== 'duration_time') timelineShift ??= difference;
+        const expected = key === 'duration_time' ? 0 : timelineShift;
+        if (!Number.isFinite(difference) || Math.abs(difference - expected) > 0.0000021) {
+          throw new Error(`HEVC copy changed stream ${i} ${key} at packet ${index}`);
+        }
+      }
+    }
+    packetCount += a.length;
+  }
+  const [inputFrames, outputFrames] = await Promise.all([frameHashes(input, true), frameHashes(output, true)]);
+  if (!inputFrames.length || !sameList(inputFrames, outputFrames)) {
+    throw new Error('HEVC copy changed decoded video frame hashes');
+  }
+  return { packetHashesMatch: true, decodedFrameHashesMatch: true, codecAndSideDataMatch: true,
+    videoFrameCount: inputFrames.length, packetCount, timelineShift };
+}
+
 async function optimizeHevc(input, output, before) {
   const source = primaryVideo(before);
   const streamCopy = source.codec_name === 'hevc';
   if (!streamCopy && source.codec_name !== 'h264') {
     throw new Error(`HQ HEVC mode supports H.264 or HEVC input, received ${source.codec_name}`);
   }
-
+  if ((streamCopy && before.streams.filter(s => s.codec_type === 'video').length !== 1) || source.disposition?.attached_pic) {
+    throw new Error('Strict HEVC copy requires exactly one video track');
+  }
+  const timescale = streamCopy ? null : await integerCfr(input, source);
   const settings = streamCopy ? null : {
-    bitrate: chooseHevcBitrate(source), gopFrames: 30, bFrames: 0
+    bitrate: chooseHevcBitrate(source), gopFrames: 30, bFrames: 0, videoTrackTimescale: timescale
   };
   const videoArgs = streamCopy ? ['-c:v', 'copy'] : [
     '-c:v', 'libx265', '-preset', 'medium',
-    '-b:v', String(settings.bitrate),
-    '-pix_fmt', source.pix_fmt,
+    '-b:v', String(settings.bitrate), '-pix_fmt', source.pix_fmt,
     '-fps_mode', 'passthrough',
-    '-x265-params', 'keyint=30:min-keyint=30:scenecut=0:bframes=0:open-gop=0'
+    '-x265-params', 'keyint=30:min-keyint=30:scenecut=0:bframes=0:open-gop=0',
+    ...(timescale ? ['-enc_time_base:v', `1/${timescale}`, '-video_track_timescale', String(timescale)] : [])
   ];
+  const dolbyVision = streamCopy && source.side_data_list?.some(side => side.side_data_type === 'DOVI configuration record');
+  const tag = streamCopy && ['hvc1', 'hev1', 'dvh1', 'dvhe'].includes(source.codec_tag_string)
+    ? source.codec_tag_string : 'hvc1';
   await run(FFMPEG, [
-    '-hide_banner', '-y', '-i', input,
+    '-hide_banner', '-y', '-noautorotate', '-i', input,
     '-map', '0:v:0', '-map', '0:a?',
     '-map_metadata', '0', '-map_chapters', '0',
-    ...videoArgs, '-c:a', 'copy', '-tag:v', 'hvc1', '-movflags', '+faststart', output
+    ...videoArgs, '-c:a', 'copy', '-tag:v', tag,
+    ...(dolbyVision ? ['-strict', 'unofficial'] : []), '-movflags', '+faststart', output
   ]);
 
   const after = await probe(output);
@@ -266,15 +346,17 @@ async function optimizeHevc(input, output, before) {
   if (result.codec_name !== 'hevc' || result.pix_fmt !== source.pix_fmt) {
     throw new Error('HQ output must be HEVC with the original pixel format');
   }
+  if (!streamCopy && result.has_b_frames !== 0) throw new Error('HQ encode produced B-frames');
+  if (timescale && result.time_base !== `1/${timescale}`) {
+    throw new Error('HQ encode did not produce the requested CFR timescale');
+  }
   for (const field of ['color_range', 'color_space', 'color_transfer', 'color_primaries']) {
     if (source[field] && source[field] !== 'unknown' && source[field] !== result[field]) {
       throw new Error(`HQ output changed video ${field}`);
     }
   }
-  if (audioStreams(before).length !== audioStreams(after).length) {
-    throw new Error('Audio stream count changed');
-  }
-  const integrity = streamCopy ? await verifyStreamCopy(input, output, before, after) : undefined;
+  if (audioStreams(before).length !== audioStreams(after).length) throw new Error('Audio stream count changed');
+  const integrity = streamCopy ? await verifyHevcCopy(input, output) : undefined;
   return {
     mode: streamCopy ? 'hq-hevc-stream-copy' : 'hq-hevc-reencode',
     sourceVideoCodec: source.codec_name,
@@ -285,8 +367,11 @@ async function optimizeHevc(input, output, before) {
   };
 }
 
-export async function optimizeVideo(input, output, { method = 'jerung', resolution } = {}) {
+export async function optimizeVideo(input, output, { method = 'jerung', resolution, kilatframe = 'V0' } = {}) {
   if (!['jerung', 'hdr', 'resize'].includes(method)) throw new Error(`Unknown processing method: ${method}`);
+  if (!variants.includes(kilatframe) || (kilatframe !== 'V0' && (method !== 'jerung' || ENCODE_MODE !== 'hq-hevc'))) {
+    throw new Error('KilatFrame requires the HQ HEVC method and a variant from V0 to V4');
+  }
   const inputPath = path.resolve(input);
   const outputPath = path.resolve(output);
   if (inputPath === outputPath) throw new Error('Input and output paths must be different');
@@ -335,9 +420,12 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
 
     if (ENCODE_MODE === 'hq-hevc') {
       const result = await optimizeHevc(inputPath, tempPath, before);
-      const outputBytes = (await stat(tempPath)).size;
-      await rename(tempPath, outputPath);
-      return { success: true, output: outputPath, inputBytes: inputStat.size, outputBytes, ...result };
+      const publishPath = kilatframe === 'V0' ? tempPath : path.join(tempDir, 'kilatframe.mp4');
+      const patch = kilatframe === 'V0' ? undefined :
+        await patchKilatFrame(tempPath, publishPath, kilatframe, { audio: audioStreams(await probe(tempPath)) });
+      const outputBytes = (await stat(publishPath)).size;
+      await rename(publishPath, outputPath);
+      return { success: true, output: outputPath, inputBytes: inputStat.size, outputBytes, ...result, patch };
     }
 
     if (ENCODE_MODE === 'adaptive') {

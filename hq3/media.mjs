@@ -102,7 +102,7 @@ export async function probe(file) {
 
 async function packets(file, meta) {
   const streams = new Map([meta.video, ...meta.audio].map(({ index }) => [index, {
-    hash: createHash('sha256'), timingHash: createHash('sha256'), origin: null, count: 0, gops: [], keyCount: 0, lastKey: null,
+    hash: createHash('sha256'), timingHash: createHash('sha256'), prefixHash: createHash('sha256'), tail: [], origin: null, count: 0, gops: [], keyCount: 0, lastKey: null,
     firstPts: null, endPts: null, lastDts: null, backwardsDts: 0, maxDtsGap: 0, missingHashes: 0
   }]));
   const { stderr, code } = await run('ffprobe', ['-v', 'error', ...inputFlags, '-show_packets',
@@ -112,7 +112,11 @@ async function packets(file, meta) {
       const track = streams.get(Number(fields.stream_index));
       if (!track) return;
       const { data_hash: hash, flags } = fields;
-      if (hash?.startsWith('SHA256:')) track.hash.update(hash + '\n');
+      if (hash?.startsWith('SHA256:')) {
+        track.hash.update(hash + '\n');
+        if (track.tail.length === 4) track.prefixHash.update(track.tail.shift() + '\n');
+        track.tail.push(hash);
+      }
       else track.missingHashes++;
       const pts = number(fields.pts_time);
       const dts = number(fields.dts_time);
@@ -140,8 +144,9 @@ async function packets(file, meta) {
     }
   });
   return { error: stderr || (code ? `ffprobe exited ${code}` : null),
-    tracks: Object.fromEntries([...streams].map(([id, { hash, timingHash, origin, ...track }]) => [
-      id, { ...track, sha256: track.count && !track.missingHashes ? hash.digest('hex') : null, timelineSha256: track.count && origin !== null ? timingHash.digest('hex') : null }
+    tracks: Object.fromEntries([...streams].map(([id, { hash, timingHash, prefixHash, origin, ...track }]) => [
+      id, { ...track, sha256: track.count && !track.missingHashes ? hash.digest('hex') : null,
+        prefixWithoutLastFourSha256: track.count >= 4 && !track.missingHashes ? prefixHash.digest('hex') : null, timelineSha256: track.count && origin !== null ? timingHash.digest('hex') : null }
     ])) };
 }
 
@@ -156,9 +161,9 @@ async function decode(file, video) {
   let endPts;
   let timebase;
   const { stderr, code } = await run('ffmpeg', ['-nostdin', '-v', 'error', '-threads', '2', ...inputFlags,
-    '-i', file, '-map', `0:${video.index}`, '-map', '0:a?', '-fps_mode', 'passthrough',
+    '-i', file, '-map', `0:${video.index}`, '-fps_mode', 'passthrough',
     '-enc_time_base:v', 'demux', '-noautoscale', '-c:v', 'rawvideo', '-threads:v', '1',
-    '-c:a', 'pcm_s16le', '-f', 'framehash', '-hash', 'sha256', '-'], { allowFailure: true, onLine(line) {
+    '-f', 'framehash', '-hash', 'sha256', '-'], { allowFailure: true, onLine(line) {
       if (line.startsWith('#tb 0:')) timebase = rate(line.split(':')[1].trim());
       if (!/^0,/.test(line)) return;
       const [, , pts, ticks, , hash] = line.split(',').map(s => s.trim());
@@ -198,6 +203,12 @@ export async function inspect(file, stage = () => {}) {
   meta.packets = await packets(file, meta);
   stage('Decoding frames and checking playback timing');
   meta.decode = await decode(file, meta.video);
+  meta.audioDecode = [];
+  for (const audio of meta.audio) {
+    const { code, stderr } = await run('ffmpeg', ['-nostdin', '-v', 'error', '-xerror', ...inputFlags,
+      '-i', file, '-map', `0:${audio.index}`, '-f', 'null', '-'], { allowFailure: true });
+    meta.audioDecode.push({ index: audio.index, ok: code === 0 && !stderr, code, errors: stderr || null });
+  }
   meta.hdr.sampledFrameSideData = await inspectFrameSideData(file, meta.video.index);
   const video = meta.packets.tracks[meta.video.index];
   meta.audioSync = meta.audio.map(stream => {
@@ -228,7 +239,10 @@ export function compare(before, after) {
   const sameVideo = equalHash(v1?.sha256, v2?.sha256);
   const samePixels = equalHash(a?.pixelSha256, b?.pixelSha256);
   const issues = [];
-  if (!b?.ok) issues.push('FFmpeg reported a decode error or produced no frames');
+  if (!b?.ok) issues.push('FFmpeg video decoding failed or produced no frames');
+  for (const audio of after.audioDecode ?? []) {
+    if (!audio.ok) issues.push(`FFmpeg audio decoding failed for stream ${audio.index}`);
+  }
   if (after.packets?.error) issues.push('FFprobe reported packet-read errors');
   if (v2?.backwardsDts || v2?.maxDtsGap > 0.5) issues.push('Video decode timestamp discontinuity or gap over 500 ms');
   if (a?.actualFps && b?.actualFps && b.actualFps < a.actualFps * 0.8 &&
