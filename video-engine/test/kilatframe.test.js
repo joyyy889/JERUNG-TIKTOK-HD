@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { inspectKilatFrame, patchKilatFrame } from '../src/kilatframe.js';
-import { probe, run } from '../src/optimizer.js';
+import { probe, run, optimizeVideo } from '../src/optimizer.js';
 
 const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
 const ffprobe = process.env.FFPROBE_PATH || 'ffprobe';
@@ -49,4 +49,27 @@ test('KilatFrame preserves validated offsets and emits a decodable four-sample A
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+
+test('HQ1 V4 preserves H.264 frame count and native HEVC configuration through the final patch', {skip:!canTest}, async()=>{
+  const dir=await mkdtemp(path.join(tmpdir(),'jerung-v4-stability-'));
+  try{
+    for(const codec of ['libx264','libx265']){
+      const input=path.join(dir,codec+'.mp4'), output=path.join(dir,codec+'-out.mp4');
+      await run(ffmpeg,['-v','error','-f','lavfi','-i','testsrc2=size=96x64:rate=30',
+        '-f','lavfi','-i','sine=frequency=440:sample_rate=48000','-t','1.2',
+        '-c:v',codec,...(codec==='libx265'?['-x265-params','pools=1:frame-threads=1']:[]),
+        '-c:a','aac','-ac','2','-movflags','+faststart',input]);
+      const a=await probe(input);
+      const result=await optimizeVideo(input,output,{kilatframe:'V4'});
+      const b=await probe(output);
+      assert.equal(a.streams.find(s=>s.codec_type==='video').nb_frames,b.streams.find(s=>s.codec_type==='video').nb_frames);
+      assert.equal(result.integrity.localDecodePassed,true);
+      assert.equal(result.integrity.audioTimingMatch,true);
+      assert.equal(result.patch.secondaryMdatSize,68);
+      assert.equal(result.patch.nativeHevcRemux,codec==='libx265');
+      assert.equal((await inspectKilatFrame(output)).hiddenMoov.kind,'relative');
+    }
+  }finally{await rm(dir,{recursive:true,force:true});}
 });

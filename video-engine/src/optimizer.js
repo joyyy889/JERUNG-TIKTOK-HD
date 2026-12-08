@@ -319,20 +319,21 @@ async function optimizeHevc(input, output, before, referenceMode = false) {
   }
   const nominal = parseRate(source.r_frame_rate);
   const average = parseRate(source.avg_frame_rate);
-  const nearIntegerCfr = referenceMode && Number.isInteger(nominal) && nominal > 0 && average && Math.abs(nominal-average) <= 0.01;
-  const timescale = streamCopy ? null : (nearIntegerCfr ? nominal : await integerCfr(input, source));
+  const exactCfr = streamCopy ? null : await integerCfr(input, source);
+  const sourceClock = /^1\/\d+$/.test(source.time_base || '') ? Number(source.time_base.split('/')[1]) : null;
+  const timescale = streamCopy ? null : (exactCfr || (referenceMode ? sourceClock : null));
   const sourceRate = Number(source.bit_rate);
   const referenceBitrate = Number.isFinite(sourceRate) && sourceRate > 0 ? Math.max(100000,Math.round(sourceRate * (18454216 / 32197886))) : chooseHevcBitrate(source);
   const settings = streamCopy ? null : {
     bitrate: referenceMode ? referenceBitrate : chooseHevcBitrate(source),
     gopFrames: referenceMode ? Math.max(1,Math.round((nominal || average || 30)*0.5)) : 30,
     bFrames: 0, videoTrackTimescale: timescale,
-    ...(referenceMode ? { referenceBitrateRatio: 18454216 / 32197886, cfrNormalization: Boolean(nearIntegerCfr) } : {})
+    ...(referenceMode ? { referenceBitrateRatio: 18454216 / 32197886, cfrNormalization: false, exactCfr: Boolean(exactCfr), timingMode: 'timestamp-passthrough' } : {})
   };
   const videoArgs = streamCopy ? ['-c:v', 'copy'] : [
     '-c:v', 'libx265', '-preset', 'medium',
     '-b:v', String(settings.bitrate), '-pix_fmt', source.pix_fmt,
-    ...(nearIntegerCfr ? ['-r', String(nominal), '-fps_mode', 'cfr'] : ['-fps_mode', 'passthrough']),
+    '-fps_mode', 'passthrough',
     '-x265-params', `keyint=${settings.gopFrames}:min-keyint=${settings.gopFrames}:scenecut=0:bframes=0:open-gop=0`,
     ...(timescale ? ['-enc_time_base:v', `1/${timescale}`, '-video_track_timescale', String(timescale)] : [])
   ];
@@ -357,8 +358,9 @@ async function optimizeHevc(input, output, before, referenceMode = false) {
     throw new Error('HQ output must be HEVC with the original pixel format');
   }
   if (!streamCopy && result.has_b_frames !== 0) throw new Error('HQ encode produced B-frames');
-  if (referenceMode && !streamCopy && source.nb_frames && result.nb_frames && source.nb_frames !== result.nb_frames) {
-    throw new Error('V4 CFR normalization changed frame count');
+  if (referenceMode && !streamCopy) {
+    const original = await trackPackets(input,source.index), encoded=await trackPackets(output,result.index);
+    verifyVideoTimeline(original,encoded,Math.max(0.001,2/(timescale||90000)),false);
   }
   if (timescale && result.time_base !== `1/${timescale}`) {
     throw new Error('HQ encode did not produce the requested CFR timescale');
@@ -426,15 +428,20 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
 
     if (ENCODE_MODE === 'hq-hevc') {
       const referenceMode = kilatframe === 'V4';
-      const result = await optimizeHevc(inputPath, tempPath, before, referenceMode);
+      const native = referenceMode && primaryVideo(before).codec_name === 'hevc';
+      const result = native ? {mode:'hq-hevc-native-copy',sourceVideoCodec:'hevc',outputVideoCodec:'hevc',settings:null} :
+        await optimizeHevc(inputPath, tempPath, before, referenceMode);
       const publishPath = kilatframe === 'V0' ? tempPath : path.join(tempDir, 'kilatframe.mp4');
+      const patchInput = native ? inputPath : tempPath;
+      const patchBefore = native ? before : await probe(tempPath);
       const patch = kilatframe === 'V0' ? undefined :
-        await patchKilatFrame(tempPath, publishPath, kilatframe, { audio: audioStreams(await probe(tempPath)) });
+        await patchKilatFrame(patchInput, publishPath, kilatframe, { audio: audioStreams(patchBefore), native });
       const outputBytes = (await stat(publishPath)).size;
       let comparison;
       if (referenceMode) {
         const final = await probe(publishPath);
-        await run(FFMPEG,['-v','error','-xerror','-i',publishPath,'-map','0:v:0','-map','0:a:0','-f','null','-']);
+        result.properties=validatePreservedProperties(before,final);
+        result.integrity=await verifyFinalV4(inputPath,patchInput,publishPath,before,patchBefore,final,native);
         comparison = await referenceComparison(inputPath,publishPath,before,final,inputStat.size,outputBytes);
       }
       await rename(publishPath, outputPath);
@@ -550,4 +557,71 @@ async function referenceComparison(input, output, before, after, inputBytes, out
     decreased:Object.keys(fields).filter(k=>fields[k].status==='decreased'),
     changed:Object.keys(fields).filter(k=>fields[k].status==='changed'),
     playbackDecode:'passed-local-strict-decode',tiktokVerification:'not-tested'};
+}
+
+
+function sortedPresentation(packets){
+  return packets.map(p=>Number(p.pts_time)).sort((a,b)=>a-b);
+}
+function verifyVideoTimeline(a,b,tolerance,copy){
+  if(!a.length||a.length!==b.length)throw new Error('V4 video sample count changed: '+a.length+' -> '+b.length);
+  const ap=sortedPresentation(a),bp=sortedPresentation(b);
+  const shift=bp[0]-ap[0];
+  if(!Number.isFinite(shift)||Math.abs(shift)>tolerance)throw new Error('V4 video presentation start changed');
+  for(let i=0;i<ap.length;i++){
+    if(!Number.isFinite(ap[i])||!Number.isFinite(bp[i])||Math.abs(bp[i]-ap[i])>tolerance)
+      throw new Error('V4 video presentation timestamp changed at '+i);
+    if(copy){
+      if(!a[i].data_hash||a[i].data_hash!==b[i].data_hash)throw new Error('V4 video packet changed at '+i);
+      for(const key of ['dts_time','duration_time']){
+        if(a[i][key]===undefined&&b[i][key]===undefined)continue;
+        const diff=Number(b[i][key])-Number(a[i][key]);
+        if(!Number.isFinite(diff)||Math.abs(diff)>(key==='duration_time'?0.0000021:tolerance))
+          throw new Error('V4 video '+key+' changed at '+i);
+      }
+    }
+  }
+}
+async function verifyFinalV4(original,core,output,sourceInfo,coreInfo,finalInfo,native){
+  const s=primaryVideo(sourceInfo),c=primaryVideo(coreInfo),v=primaryVideo(finalInfo);
+  const originalAudio=audioStreams(sourceInfo),coreAudio=audioStreams(coreInfo),finalAudio=audioStreams(finalInfo);
+  if(originalAudio.length!==1||coreAudio.length!==1||finalAudio.length!==1)throw new Error('V4 requires exactly one audio track');
+  const [cs,fs]=await Promise.all([streamDetails(core),streamDetails(output)]);
+  const cv=cs.find(x=>x.codec_type==='video'),fv=fs.find(x=>x.codec_type==='video');
+  for(const key of ['codec_name','codec_tag_string','profile','extradata_hash','pix_fmt','sample_aspect_ratio','color_range','color_space','color_transfer','color_primaries','time_base']){
+    if(cv[key]!==fv[key])throw new Error('V4 final video configuration changed: '+key);
+  }
+  // Compare side data by type rather than incidental enumeration order.
+  const canonical=value=>JSON.stringify(value,(key,val)=>val&&typeof val==='object'&&!Array.isArray(val)?
+    Object.fromEntries(Object.keys(val).sort().map(k=>[k,val[k]])):val);
+  const sides=stream=>(stream.side_data_list||[]).map(canonical).sort();
+  if(!sameList(sides(cv),sides(fv)))throw new Error('V4 final HDR or display signaling changed');
+  const [vp0,vp1,va0,va1]=await Promise.all([trackPackets(core,c.index),trackPackets(output,v.index),
+    trackPackets(core,coreAudio[0].index),trackPackets(output,finalAudio[0].index)]);
+  verifyVideoTimeline(vp0,vp1,0.0011,true);
+  if(!native)verifyVideoTimeline(await trackPackets(original,s.index),vp1,0.0011,false);
+  const a=coreAudio[0],b=finalAudio[0];
+  for(const field of ['codec_name','profile','sample_rate','channels','channel_layout','time_base']){
+    if(a[field]!==b[field])throw new Error('V4 audio configuration changed: '+field);
+  }
+  if(va0.length!==va1.length||!va0.length)throw new Error('V4 audio packet count changed');
+  for(let i=0;i<va0.length;i++){
+    for(const key of ['pts_time','dts_time','duration_time']){
+      if(va0[i][key]===undefined&&va1[i][key]===undefined)continue;
+      const delta=Number(va1[i][key])-Number(va0[i][key]);
+      if(!Number.isFinite(delta)||Math.abs(delta)>(key==='duration_time'?0.0000021:0.0011))
+        throw new Error('V4 audio timing changed: '+key+' at '+i);
+    }
+  }
+  const deltaStart=(x,y)=>Number(x.start_time||0)-Number(y.start_time||0);
+  if(Math.abs(deltaStart(b,v)-deltaStart(originalAudio[0],s))>0.0021)
+    throw new Error('V4 A/V presentation start sync changed');
+  // Validate the actual published file, not just the temporary mux.
+  await run(FFMPEG,['-v','error','-xerror','-i',output,'-map','0:v:0','-map','0:a:0','-f','null','-']);
+  const [framesA,framesB]=await Promise.all([frameHashes(core,true),frameHashes(output,true)]);
+  if(!framesA.length||!sameList(framesA,framesB))throw new Error('V4 final decoded video differs from core');
+  return {videoPacketHashesMatch:true,decodedFrameHashesMatch:true,videoConfigMatch:true,
+    audioTimingMatch:true,videoFrameCount:framesB.length,audioPacketCount:va1.length,
+    videoComparedAgainst:native?'original':'encoded-core',audioTailChangedIntentionally:4,
+    localDecodePassed:true,tiktokVerification:'not-tested'};
 }

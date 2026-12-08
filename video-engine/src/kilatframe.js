@@ -1,7 +1,7 @@
 import { readFile, stat, writeFile } from 'node:fs/promises';
 
 export const variants = ['V0', 'V1', 'V2', 'V3', 'V4'];
-const parents = new Set(['moov', 'trak', 'mdia', 'minf', 'dinf', 'stbl']);
+const parents = new Set(['moov', 'trak', 'mdia', 'minf', 'dinf', 'stbl', 'edts']);
 const unsupported = new Set(['mvex', 'moof', 'mfra', 'sidx', 'ssix', 'iloc', 'saio', 'saiz', 'senc', 'pssh']);
 const maxBytes = 512 * 1024 ** 2;
 
@@ -129,15 +129,16 @@ function trackTables(track, mdats) {
     return chunk;
   });
   requireValid(sample === sizes.length, 'some samples have no chunk');
-  return { handler, codec, chunks, sizes, sizeTable, offsets, mapping, time, stbl, mdia };
+  return { handler, codec, chunks, sizes, sizeTable, offsets, mapping, time, stbl, mdia, track };
 }
 
-function validate(data) {
+function validate(data, native = false) {
   const top = parse(data);
   requireValid(top.every(b => ['ftyp', 'moov', 'mdat', 'free', 'wide', 'skip'].includes(b.type)),
     'unsupported top-level box');
   only(top, ['ftyp']);
   const moov = only(top, ['moov']);
+  if (native) prepareNativeHevc(moov);
   const mdats = top.filter(b => b.type === 'mdat');
   requireValid(mdats.length > 0, 'missing MDAT');
   const tracks = moov.children.filter(b => b.type === 'trak').map(track => trackTables(track, mdats));
@@ -223,9 +224,9 @@ export async function inspectKilatFrame(file) {
   };
 }
 
-export async function patchKilatFrame(input, output, variant, { audio = [] } = {}) {
+export async function patchKilatFrame(input, output, variant, { audio = [], native = false } = {}) {
   requireValid(variants.slice(1).includes(variant), 'choose V1, V2, V3, or V4');
-  if (variant === 'V4') return patchReferenceV4(input, output, audio);
+  if (variant === 'V4') return patchReferenceV4(input, output, audio, native);
   const data = await readMp4(input);
   const base = validate(data);
   requireValid(base.mdats.length === 1, 'source must have one MDAT');
@@ -395,8 +396,8 @@ function relativeShadow(base) {
   return Buffer.concat([body,Buffer.alloc(20)]);
 }
 
-async function patchReferenceV4(input, output, audioInfo) {
-  const data=await readMp4(input), base=validate(data);
+async function patchReferenceV4(input, output, audioInfo, native = false) {
+  const data=await readMp4(input), base=validate(data,native);
   requireValid(base.mdats.length===1 && base.tracks.length===2,'V4 reference requires one video and one audio track, one MDAT');
   const video=base.tracks.find(t=>t.handler==='vide'), audio=base.tracks.find(t=>t.handler==='soun');
   const source=audioInfo[0];
@@ -407,7 +408,7 @@ async function patchReferenceV4(input, output, audioInfo) {
   requireValid(audio.sizes.length>4,'not enough audio samples for tail patch');
   const clock=mediaClock(only(base.moov.children,['mvhd']));
   requireValid(clock.timescale===1000,'V4 core must use 1000-tick movie timescale');
-  const allowed=new Set(['stsd','stts','ctts','stsz','stsc','stco','co64','stss','sdtp','cslg','sgpd','sbgp','free']);
+  const allowed=new Set(['stsd','stts','ctts','stsz','stsc','stco','co64','stss','sdtp','cslg','sgpd','sbgp','csgm','free']);
   for(const track of base.tracks) requireValid(track.stbl.every(b=>allowed.has(b.type)),'unsupported sample table for repacking');
   const expected=new Map(base.tracks.map(t=>[t,sampleBytes(data,t)]));
   const tailStart=audio.sizes.length-4;
@@ -435,7 +436,7 @@ async function patchReferenceV4(input, output, audioInfo) {
   for(const track of order) rebuildChunkTable(track);
   const relativeMoov=serialize(base.moov);
   const shadow=box('free',Buffer.concat([relativeMoov.subarray(8),Buffer.alloc(20)]));
-  const ftyp=only(base.top,['ftyp']).raw;
+  const ftyp=native ? box('ftyp',Buffer.from('69736f6d0000020069736f6d69736f326d703431','hex')) : only(base.top,['ftyp']).raw;
   const origin=ftyp.length+relativeMoov.length+shadow.length+8+8;
   for(const track of order)writeOffsets(track,chunk=>origin+chunk.relative);
   const moov=serialize(base.moov);
@@ -452,16 +453,120 @@ async function patchReferenceV4(input, output, audioInfo) {
     const actual=sampleBytes(result,fresh);
     requireValid(actual.length===wanted.length && actual.every((sample,j)=>sample.equals(wanted[j])),
       'encoded sample payload mismatch');
-    for(const name of ['stsd','stts','ctts','stss','sdtp','cslg','sgpd','sbgp']){
-      const a=only(old.stbl,[name],true), b=only(fresh.stbl,[name],true);
-      requireValid((!a&&!b)||(a&&b&&a.body.equals(b.body)), 'unexpected '+name+' change');
+    for(const name of ['stsd','stts','ctts','stss','sdtp','cslg','sgpd','sbgp','csgm']){
+      const a=old.stbl.filter(n=>n.type===name), b=fresh.stbl.filter(n=>n.type===name);
+      requireValid(a.length===b.length && a.every((n,j)=>n.body.equals(b[j].body)), 'unexpected '+name+' change');
     }
+    for(const name of ['tkhd','edts']){
+      const a=only(old.track.children,[name],true),b=only(fresh.track.children,[name],true);
+      requireValid((!a&&!b)||(a&&b&&serialize(a).equals(serialize(b))), 'presentation timeline changed: '+name);
+    }
+    requireValid(only(old.mdia.children,['mdhd']).body.equals(only(fresh.mdia.children,['mdhd']).body),'media duration or clock changed');
   }
   await writeFile(output,result,{flag:'wx'});
   return {variant:'V4',moovSize:moov.length,freeSize:shadow.length,
     primaryMediaBaseOffset:origin, secondaryMdatSize:extra.length,audioSamplesReplaced:4,
     audioSilenceBytes:referenceSilence.length,shadowMode:'relative-child-boxes-plus-20-zero-bytes',
     interleave:'exact-rational-decode-timestamp',videoSamplesPreservedAfterCore:true,
-    audioPrefixPreservedAfterCore:true, changes:['repack primary MDAT','rebuild STSC and STCO','replace last four AAC samples and update STSZ','add relative MOOV FREE','add empty FREE','add secondary MDAT'],
+    audioPrefixPreservedAfterCore:true, nativeHevcRemux:native, audioTimingPreserved:true, changes:['repack primary MDAT','rebuild STSC and STCO','replace last four AAC samples and update STSZ','add relative MOOV FREE','add empty FREE','add secondary MDAT'],
     caveat:'Reference reconstruction is an experiment, not proof of the original encoder configuration or TikTok bypass.'};
+}
+
+
+// Native HEVC path: preserve original video sample description and encoded media.
+// Only the movie clock, presentation-time units and container-specific headers
+// are normalized. Unsupported layouts fail closed rather than altering hvcC.
+function prepareNativeHevc(moov) {
+  const mvhd=only(moov.children,['mvhd']);
+  const original=mediaClock(mvhd).timescale;
+  const target=1000;
+  const rescale=value=>(value*1000n+BigInt(original)/2n)/BigInt(original);
+  function readUnsigned(b,p,w){return w===8?b.readBigUInt64BE(p):BigInt(b.readUInt32BE(p));}
+  function putUnsigned(b,p,w,v){
+    requireValid(v>=0n && v<=(w===8?0xffffffffffffffffn:0xffffffffn),'movie clock duration overflow');
+    if(w===8)b.writeBigUInt64BE(v,p);else b.writeUInt32BE(Number(v),p);
+  }
+  function updateDuration(node,position){
+    const b=Buffer.from(node.body),w=b[0]===1?8:4;
+    requireValid([0,1].includes(b[0]) && b.length>=position+w,'invalid duration header');
+    const old=readUnsigned(b,position,w);
+    requireValid(old!==(w===8?0xffffffffffffffffn:0xffffffffn),'unknown movie duration');
+    const now=rescale(old);putUnsigned(b,position,w,now);node.body=b;return now;
+  }
+  const mediaTracks=moov.children.filter(n=>n.type==='trak').filter(tr=>{
+    const md=only(tr.children,['mdia']);
+    const kind=only(md.children,['hdlr']).body.toString('latin1',8,12);
+    requireValid(['vide','soun','meta','mdta','tmcd'].includes(kind),'unsupported native track '+kind);
+    return ['vide','soun'].includes(kind);
+  });
+  requireValid(mediaTracks.length===2,'native V4 requires one video and one audio track');
+  // Discard auxiliary metadata tracks and QuickTime-only movie metadata. Track
+  // headers and the actual media descriptions remain, including HDR signaling.
+  moov.children=[mvhd,...mediaTracks];
+  let longest=0n;
+  for(const tr of mediaTracks){
+    const md=only(tr.children,['mdia']), hd=only(md.children,['hdlr']);
+    const kind=hd.body.toString('latin1',8,12);
+    requireValid(!tr.children.some(n=>n.type==='tref'),'media track references another track');
+    requireValid(tr.children.every(n=>['tkhd','edts','mdia','tapt','meta','udta'].includes(n.type)),'unsupported native track box');
+    // Preserve tkhd display matrix; tapt is omitted only when it has no
+    // required presentation effect (checked by final decoded/stream checks).
+    tr.children=tr.children.filter(n=>['tkhd','edts','mdia','tapt'].includes(n.type));
+    const tk=only(tr.children,['tkhd']);
+    const dur=updateDuration(tk,tk.body[0]===1?28:20);
+    if(dur>longest)longest=dur;
+    const ed=only(tr.children,['edts'],true);
+    if(ed){
+      requireValid(ed.children.length===1,'unsupported edit container');
+      const el=only(ed.children,['elst']), b=Buffer.from(el.body);
+      requireValid(b.length>=8 && [0,1].includes(b[0]),'invalid edit list');
+      const w=b[0]===1?8:4, step=2*w+4, count=b.readUInt32BE(4);
+      requireValid(count>0&&b.length===8+count*step,'invalid edit entries');
+      let total=0n,previous=0n;
+      for(let i=0;i<count;i++){
+        const p=8+i*step;
+        requireValid(b.readInt16BE(p+2*w)===1&&b.readInt16BE(p+2*w+2)===0,'unsupported edit playback rate');
+        total+=readUnsigned(b,p,w);
+        const next=rescale(total);putUnsigned(b,p,w,next-previous);previous=next;
+      }
+      requireValid(previous===dur || (previous>dur?previous-dur:dur-previous)<=1n,'edit and track duration mismatch');
+      el.body=b;
+    }
+    // QuickTime uses a component-type/name field; ISO BMFF expects reserved
+    // words followed by a null-terminated UTF-8 handler name.
+    if(hd.body.toString('latin1',4,8)==='mhlr'){
+      const head=Buffer.from(hd.body.subarray(0,24));head.fill(0,4,8);head.fill(0,12,24);
+      const len=hd.body[24]||0;
+      hd.body=Buffer.concat([head,hd.body.subarray(25,25+len),Buffer.from([0])]);
+    }
+    const minf=only(md.children,['minf']);
+    minf.children=minf.children.filter(n=>n.type!=='hdlr');
+    const dinf=only(minf.children,['dinf']),dr=only(dinf.children,['dref']);
+    if(dr.body.length===20&&dr.body.toString('latin1',12,16)==='alis'&&dr.body.readUInt32BE(16)===1){
+      dr.body=Buffer.from(dr.body);dr.body.write('url ',12,'latin1');
+    }
+    const stbl=only(minf.children,['stbl']).children,sd=only(stbl,['stsd']);
+    if(kind==='vide'){
+      requireValid(['hvc1','hev1','dvh1','dvhe'].includes(sd.body.toString('latin1',12,16)),'native source is not HEVC');
+      // Do not rewrite stsd, hvcC, dvcC/dvvC, colr or any video configuration.
+    }else{
+      const b=sd.body;
+      requireValid(b.length>=44&&b.readUInt32BE(4)===1&&b.toString('latin1',12,16)==='mp4a','unsupported native audio entry');
+      const version=b.readUInt16BE(24);
+      if(version===1){
+        requireValid(b.length>=60&&b.readUInt32BE(8)===b.length-8,'invalid QuickTime audio entry');
+        const children=parse(b,60,b.length),wave=only(children,['wave']);
+        const descriptors=parse(wave.body),esds=only(descriptors,['esds']);
+        // Keep the original ES descriptor bytes, but use ISO version-0
+        // AudioSampleEntry rather than QuickTime version-1/wave.
+        const head=Buffer.from(b.subarray(8,44));head.fill(0,16,24);
+        head.writeUInt16BE(0,28);head.writeUInt16BE(0,30);
+        const entry=Buffer.concat([head,esds.raw,...children.filter(n=>n.type!=='wave').map(n=>n.raw)]);
+        entry.writeUInt32BE(entry.length,0);
+        sd.body=Buffer.concat([b.subarray(0,8),entry]);
+      }else requireValid(version===0,'unsupported audio sample entry version');
+    }
+  }
+  const m=Buffer.from(mvhd.body),w=m[0]===1?8:4,p=m[0]===1?20:12;
+  m.writeUInt32BE(target,p);putUnsigned(m,p+4,w,longest);mvhd.body=m;
 }
