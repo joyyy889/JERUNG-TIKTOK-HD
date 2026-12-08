@@ -63,6 +63,19 @@ with `hvc1`, faststart, adaptive bitrate, a 30-frame GOP target, zero B-frames
 and audio stream copy. PQ and HLG retain their color signaling in Main 10.
 Use `JERUNG_RESIZE_ENCODER=libx265` for local testing.
 
+## Processing method checks
+
+The integration tests exercise the HQ2 timestamp path, SDR-to-HDR,
+Smart HDR, and Change Resolution together. Run the suite with FFmpeg and
+FFprobe available. The local checks use libx264 for the source fixture,
+libx265 for HDR and resize, and the normal HQ2 timestamp mode for Jerung.
+
+```bash
+npm test
+# On an NVIDIA worker with zscale and NVENC enabled in FFmpeg:
+JERUNG_TEST_NVENC=1 npm test
+```
+
 ## Processing modes
 
 Select the processing mode using `JERUNG_ENCODE_MODE`:
