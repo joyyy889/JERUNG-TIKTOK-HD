@@ -129,7 +129,7 @@ function trackTables(track, mdats) {
     return chunk;
   });
   requireValid(sample === sizes.length, 'some samples have no chunk');
-  return { handler, codec, chunks, sizes, sizeTable, offsets, mapping };
+  return { handler, codec, chunks, sizes, sizeTable, offsets, mapping, time, stbl, mdia };
 }
 
 function validate(data) {
@@ -207,11 +207,13 @@ async function readMp4(file) {
 export async function inspectKilatFrame(file) {
   const data = await readMp4(file);
   const { top, moov, mdats, tracks } = validate(data);
+  const relative = relativeShadow({ moov, tracks, mdats });
   const hidden = top.find(b => b.type === 'free' && b.size === moov.size + 20 &&
-    b.body.subarray(0, moov.size).equals(moov.raw));
+    (b.body.subarray(0, moov.size).equals(moov.raw) || b.body.equals(relative)));
   return {
     moovSize: moov.size,
-    hiddenMoov: hidden ? { offset: hidden.offset + hidden.header, freeSize: hidden.size } : null,
+    hiddenMoov: hidden ? { offset: hidden.offset + hidden.header, freeSize: hidden.size,
+      kind: hidden.body.equals(relative) ? 'relative' : 'legacy-absolute' } : null,
     top: top.map(({ type, offset, size }) => ({ type, offset, size })),
     mdats: mdats.map(({ offset, size }) => ({ offset, size })),
     tracks: tracks.map(({ handler, codec, chunks, sizes }) => ({
@@ -223,6 +225,7 @@ export async function inspectKilatFrame(file) {
 
 export async function patchKilatFrame(input, output, variant, { audio = [] } = {}) {
   requireValid(variants.slice(1).includes(variant), 'choose V1, V2, V3, or V4');
+  if (variant === 'V4') return patchReferenceV4(input, output, audio);
   const data = await readMp4(input);
   const base = validate(data);
   requireValid(base.mdats.length === 1, 'source must have one MDAT');
@@ -286,4 +289,179 @@ export async function patchKilatFrame(input, output, variant, { audio = [] } = {
   await writeFile(output, result, { flag: 'wx' });
   return { variant, moovSize, freeSize: hiddenSize || null, primaryChunkOffsetDelta: shift,
     secondaryMdatSize: dual ? 68 : null, audioSamplesReplaced: replace ? 4 : 0 };
+}
+
+
+// V4 reference reconstruction from two paired KilatFrame captures. The 15-byte
+// AAC-LC access unit was decoded independently as 48 kHz stereo digital silence.
+// Do not reuse for other audio configurations.
+const referenceSilence = Buffer.from('a09800400128006400000350000038', 'hex');
+
+function mediaClock(node) {
+  const b = node.body;
+  requireValid(b.length >= 20 && [0, 1].includes(b[0]), 'unsupported time header');
+  const offset = b[0] === 1 ? 20 : 12;
+  requireValid(b.length >= offset + (b[0] === 1 ? 12 : 8), 'short time header');
+  const scale = b.readUInt32BE(offset);
+  const duration = b[0] === 1 ? Number(b.readBigUInt64BE(offset + 4)) : b.readUInt32BE(offset + 4);
+  requireValid(scale > 0 && Number.isSafeInteger(duration), 'invalid media clock');
+  return { timescale: scale, durationTicks: duration, mediaDurationSeconds: duration / scale };
+}
+
+// A read-only metrics parser also accepts original MOV metadata tracks.
+export async function measureKilatFrame(file) {
+  const data = await readMp4(file);
+  const top = parse(data);
+  const moov = only(top, ['moov']);
+  const movie = mediaClock(only(moov.children, ['mvhd']));
+  const allTracks = moov.children.filter(b => b.type === 'trak');
+  const tracks = [];
+  for (const track of allTracks) {
+    const mdia = only(track.children, ['mdia']);
+    const handler = only(mdia.children, ['hdlr']).body.toString('latin1', 8, 12);
+    if (!['vide', 'soun'].includes(handler)) continue;
+    const stbl = only(only(mdia.children, ['minf']).children, ['stbl']).children;
+    const sizes = sizesOf(only(stbl, ['stsz']));
+    const offsets = only(stbl, ['stco', 'co64']);
+    const sync = only(stbl, ['stss'], true);
+    tracks.push({ handler, ...mediaClock(only(mdia.children, ['mdhd'])),
+      samples: sizes.length, chunks: rows(offsets, offsets.type === 'stco' ? 4 : 8).length,
+      payloadBytes: sizes.reduce((a,b) => a+b,0),
+      keyframes: handler === 'vide' ? (sync ? rows(sync,4).length : sizes.length) : null,
+      sttsEntries: rows(only(stbl,['stts']),8).length,
+      cttsEntries: only(stbl,['ctts'],true) ? rows(only(stbl,['ctts']),8,[0,1]).length : 0,
+      boxes: stbl.map(b => b.type) });
+  }
+  return { fileBytes: data.length, movieTimescale: movie.timescale,
+    movieDurationSeconds: movie.mediaDurationSeconds, trackCount: allTracks.length,
+    moovBytes: moov.size, mdatCount: top.filter(b=>b.type==='mdat').length,
+    top: top.map(({type,size})=>({type,size})), tracks };
+}
+
+function sampleBytes(data, track) {
+  const result = [];
+  for (const chunk of track.chunks) {
+    let p = chunk.offset;
+    for (let i = chunk.first; i < chunk.first + chunk.count; i++) {
+      result.push(data.subarray(p,p+track.sizes[i]));
+      p += track.sizes[i];
+    }
+  }
+  return result;
+}
+
+function decodeStarts(track) {
+  const starts = [];
+  let tick = 0n;
+  for (const at of rows(track.time,8)) {
+    const n = track.time.body.readUInt32BE(at);
+    const delta = BigInt(track.time.body.readUInt32BE(at+4));
+    for (let i=0; i<n; i++) { starts.push(tick); tick += delta; }
+  }
+  requireValid(starts.length===track.sizes.length,'timing count mismatch');
+  return starts;
+}
+
+function rebuildChunkTable(track) {
+  const sizes = Buffer.alloc(12+4*track.sizes.length);
+  sizes.writeUInt32BE(track.sizes.length,8);
+  track.sizes.forEach((size,i)=>sizes.writeUInt32BE(size,12+4*i));
+  track.sizeTable.body=sizes;
+  const runs=[];
+  for (const [i,chunk] of track.chunks.entries()) {
+    if (runs.at(-1)?.count!==chunk.count) runs.push({first:i+1,count:chunk.count});
+  }
+  table(track.mapping,12,runs,(b,at,run)=>{
+    b.writeUInt32BE(run.first,at); b.writeUInt32BE(run.count,at+4); b.writeUInt32BE(1,at+8);
+  });
+  // All supported files are below the parser's 512 MiB limit.
+  track.offsets.type='stco';
+  writeOffsets(track,chunk=>chunk.relative);
+}
+
+function relativeShadow(base) {
+  const origin=base.mdats[0].offset+base.mdats[0].header;
+  if (base.tracks.some(t=>t.chunks.some(c=>c.offset<origin))) return Buffer.alloc(0);
+  const body=Buffer.from(base.moov.body);
+  for (const track of base.tracks) {
+    const node=track.offsets, width=node.type==='stco'?4:8;
+    const at=node.offset+node.header+8-(base.moov.offset+base.moov.header);
+    track.chunks.forEach((chunk,i)=>{
+      const value=chunk.offset-origin;
+      if(width===4) body.writeUInt32BE(value,at+i*width);
+      else body.writeBigUInt64BE(BigInt(value),at+i*width);
+    });
+  }
+  return Buffer.concat([body,Buffer.alloc(20)]);
+}
+
+async function patchReferenceV4(input, output, audioInfo) {
+  const data=await readMp4(input), base=validate(data);
+  requireValid(base.mdats.length===1 && base.tracks.length===2,'V4 reference requires one video and one audio track, one MDAT');
+  const video=base.tracks.find(t=>t.handler==='vide'), audio=base.tracks.find(t=>t.handler==='soun');
+  const source=audioInfo[0];
+  requireValid(video?.codec==='hvc1'||video?.codec==='hev1'||video?.codec==='dvh1'||video?.codec==='dvhe','V4 requires HEVC core output');
+  requireValid(audio?.codec==='mp4a' && audioInfo.length===1 && source?.codec_name==='aac' &&
+    source.profile==='LC' && Number(source.sample_rate)===48000 && source.channels===2 &&
+    source.channel_layout==='stereo','reference audio patch requires 48 kHz stereo AAC-LC');
+  requireValid(audio.sizes.length>4,'not enough audio samples for tail patch');
+  const clock=mediaClock(only(base.moov.children,['mvhd']));
+  requireValid(clock.timescale===1000,'V4 core must use 1000-tick movie timescale');
+  const allowed=new Set(['stsd','stts','ctts','stsz','stsc','stco','co64','stss','sdtp','cslg','sgpd','sbgp','free']);
+  for(const track of base.tracks) requireValid(track.stbl.every(b=>allowed.has(b.type)),'unsupported sample table for repacking');
+  const expected=new Map(base.tracks.map(t=>[t,sampleBytes(data,t)]));
+  const tailStart=audio.sizes.length-4;
+  for(let i=tailStart;i<audio.sizes.length;i++) expected.get(audio)[i]=referenceSilence;
+  audio.sizes.fill(referenceSilence.length,tailStart);
+  const order=[video,audio];
+  const schedule=order.map(track=>({track,scale:BigInt(mediaClock(only(track.mdia.children,['mdhd'])).timescale),
+    starts:decodeStarts(track), limit:track===audio?tailStart:track.sizes.length, i:0}));
+  for(const track of order) track.chunks=[];
+  let cursor=0, previous=null;
+  const payloads=[];
+  while(schedule.some(s=>s.i<s.limit)){
+    let chosen=null;
+    for(const candidate of schedule){
+      if(candidate.i>=candidate.limit)continue;
+      if(!chosen || candidate.starts[candidate.i]*chosen.scale < chosen.starts[chosen.i]*candidate.scale) chosen=candidate;
+    }
+    const track=chosen.track, index=chosen.i++, bytes=expected.get(track)[index];
+    if(previous===track) track.chunks.at(-1).count++;
+    else track.chunks.push({relative:cursor,first:index,count:1});
+    payloads.push(bytes);cursor+=bytes.length;previous=track;
+  }
+  // The final AAC chunk points across the second MDAT's 8-byte header.
+  audio.chunks.push({relative:cursor+8,first:tailStart,count:4});
+  for(const track of order) rebuildChunkTable(track);
+  const relativeMoov=serialize(base.moov);
+  const shadow=box('free',Buffer.concat([relativeMoov.subarray(8),Buffer.alloc(20)]));
+  const ftyp=only(base.top,['ftyp']).raw;
+  const origin=ftyp.length+relativeMoov.length+shadow.length+8+8;
+  for(const track of order)writeOffsets(track,chunk=>origin+chunk.relative);
+  const moov=serialize(base.moov);
+  requireValid(moov.length===relativeMoov.length,'offset rewrite changed MOOV size');
+  const main=box('mdat',Buffer.concat(payloads,cursor));
+  const extra=box('mdat',Buffer.concat(Array(4).fill(referenceSilence)));
+  const result=Buffer.concat([ftyp,moov,shadow,box('free',Buffer.alloc(0)),main,extra]);
+  const checked=validate(result);
+  requireValid(checked.mdats.length===2 && checked.mdats[1].size===68 &&
+    checked.mdats[0].offset+checked.mdats[0].header===origin &&
+    relativeShadow(checked).equals(shadow.subarray(8)),'reference container geometry mismatch');
+  for(let i=0;i<base.tracks.length;i++){
+    const old=base.tracks[i], fresh=checked.tracks[i], wanted=expected.get(old);
+    const actual=sampleBytes(result,fresh);
+    requireValid(actual.length===wanted.length && actual.every((sample,j)=>sample.equals(wanted[j])),
+      'encoded sample payload mismatch');
+    for(const name of ['stsd','stts','ctts','stss','sdtp','cslg','sgpd','sbgp']){
+      const a=only(old.stbl,[name],true), b=only(fresh.stbl,[name],true);
+      requireValid((!a&&!b)||(a&&b&&a.body.equals(b.body)), 'unexpected '+name+' change');
+    }
+  }
+  await writeFile(output,result,{flag:'wx'});
+  return {variant:'V4',moovSize:moov.length,freeSize:shadow.length,
+    primaryMediaBaseOffset:origin, secondaryMdatSize:extra.length,audioSamplesReplaced:4,
+    audioSilenceBytes:referenceSilence.length,shadowMode:'relative-child-boxes-plus-20-zero-bytes',
+    interleave:'exact-rational-decode-timestamp',videoSamplesPreservedAfterCore:true,
+    audioPrefixPreservedAfterCore:true, changes:['repack primary MDAT','rebuild STSC and STCO','replace last four AAC samples and update STSZ','add relative MOOV FREE','add empty FREE','add secondary MDAT'],
+    caveat:'Reference reconstruction is an experiment, not proof of the original encoder configuration or TikTok bypass.'};
 }

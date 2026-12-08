@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { access, mkdir, mkdtemp, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { patchKilatFrame, variants } from './kilatframe.js';
+import { patchKilatFrame, variants, measureKilatFrame } from './kilatframe.js';
 import { buildHdrEncoding, validateHdrOutput } from './hdr.js';
 import { buildResizeEncoding, resizeDimensions, validateResizeOutput } from './resize.js';
 
@@ -308,7 +308,7 @@ async function verifyHevcCopy(input, output) {
     videoFrameCount: inputFrames.length, packetCount, timelineShift };
 }
 
-async function optimizeHevc(input, output, before) {
+async function optimizeHevc(input, output, before, referenceMode = false) {
   const source = primaryVideo(before);
   const streamCopy = source.codec_name === 'hevc';
   if (!streamCopy && source.codec_name !== 'h264') {
@@ -317,15 +317,23 @@ async function optimizeHevc(input, output, before) {
   if ((streamCopy && before.streams.filter(s => s.codec_type === 'video').length !== 1) || source.disposition?.attached_pic) {
     throw new Error('Strict HEVC copy requires exactly one video track');
   }
-  const timescale = streamCopy ? null : await integerCfr(input, source);
+  const nominal = parseRate(source.r_frame_rate);
+  const average = parseRate(source.avg_frame_rate);
+  const nearIntegerCfr = referenceMode && Number.isInteger(nominal) && nominal > 0 && average && Math.abs(nominal-average) <= 0.01;
+  const timescale = streamCopy ? null : (nearIntegerCfr ? nominal : await integerCfr(input, source));
+  const sourceRate = Number(source.bit_rate);
+  const referenceBitrate = Number.isFinite(sourceRate) && sourceRate > 0 ? Math.max(100000,Math.round(sourceRate * (18454216 / 32197886))) : chooseHevcBitrate(source);
   const settings = streamCopy ? null : {
-    bitrate: chooseHevcBitrate(source), gopFrames: 30, bFrames: 0, videoTrackTimescale: timescale
+    bitrate: referenceMode ? referenceBitrate : chooseHevcBitrate(source),
+    gopFrames: referenceMode ? Math.max(1,Math.round((nominal || average || 30)*0.5)) : 30,
+    bFrames: 0, videoTrackTimescale: timescale,
+    ...(referenceMode ? { referenceBitrateRatio: 18454216 / 32197886, cfrNormalization: Boolean(nearIntegerCfr) } : {})
   };
   const videoArgs = streamCopy ? ['-c:v', 'copy'] : [
     '-c:v', 'libx265', '-preset', 'medium',
     '-b:v', String(settings.bitrate), '-pix_fmt', source.pix_fmt,
-    '-fps_mode', 'passthrough',
-    '-x265-params', 'keyint=30:min-keyint=30:scenecut=0:bframes=0:open-gop=0',
+    ...(nearIntegerCfr ? ['-r', String(nominal), '-fps_mode', 'cfr'] : ['-fps_mode', 'passthrough']),
+    '-x265-params', `keyint=${settings.gopFrames}:min-keyint=${settings.gopFrames}:scenecut=0:bframes=0:open-gop=0`,
     ...(timescale ? ['-enc_time_base:v', `1/${timescale}`, '-video_track_timescale', String(timescale)] : [])
   ];
   const dolbyVision = streamCopy && source.side_data_list?.some(side => side.side_data_type === 'DOVI configuration record');
@@ -336,7 +344,10 @@ async function optimizeHevc(input, output, before) {
     '-map', '0:v:0', '-map', '0:a?',
     '-map_metadata', '0', '-map_chapters', '0',
     ...videoArgs, '-c:a', 'copy', '-tag:v', tag,
-    ...(dolbyVision ? ['-strict', 'unofficial'] : []), '-movflags', '+faststart', output
+    ...(dolbyVision ? ['-strict', 'unofficial'] : []),
+    ...(referenceMode ? ['-movie_timescale','1000'] : []),
+    ...(referenceMode && streamCopy && /^1\/\d+$/.test(source.time_base || '') ? ['-video_track_timescale',source.time_base.split('/')[1]] : []),
+    '-movflags', '+faststart', output
   ]);
 
   const after = await probe(output);
@@ -346,6 +357,9 @@ async function optimizeHevc(input, output, before) {
     throw new Error('HQ output must be HEVC with the original pixel format');
   }
   if (!streamCopy && result.has_b_frames !== 0) throw new Error('HQ encode produced B-frames');
+  if (referenceMode && !streamCopy && source.nb_frames && result.nb_frames && source.nb_frames !== result.nb_frames) {
+    throw new Error('V4 CFR normalization changed frame count');
+  }
   if (timescale && result.time_base !== `1/${timescale}`) {
     throw new Error('HQ encode did not produce the requested CFR timescale');
   }
@@ -411,13 +425,21 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
     }
 
     if (ENCODE_MODE === 'hq-hevc') {
-      const result = await optimizeHevc(inputPath, tempPath, before);
+      const referenceMode = kilatframe === 'V4';
+      const result = await optimizeHevc(inputPath, tempPath, before, referenceMode);
       const publishPath = kilatframe === 'V0' ? tempPath : path.join(tempDir, 'kilatframe.mp4');
       const patch = kilatframe === 'V0' ? undefined :
         await patchKilatFrame(tempPath, publishPath, kilatframe, { audio: audioStreams(await probe(tempPath)) });
       const outputBytes = (await stat(publishPath)).size;
+      let comparison;
+      if (referenceMode) {
+        const final = await probe(publishPath);
+        await run(FFMPEG,['-v','error','-xerror','-i',publishPath,'-map','0:v:0','-map','0:a:0','-f','null','-']);
+        comparison = await referenceComparison(inputPath,publishPath,before,final,inputStat.size,outputBytes);
+      }
       await rename(publishPath, outputPath);
-      return { success: true, output: outputPath, inputBytes: inputStat.size, outputBytes, ...result, patch };
+      return { success: true, output: outputPath, inputBytes: inputStat.size, outputBytes, ...result, patch,
+        ...(comparison ? { comparison } : {}) };
     }
 
     if (ENCODE_MODE === 'adaptive') {
@@ -491,3 +513,41 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
   }
 }
 
+
+
+// Signed change percentages always use the actual original input as denominator.
+// A zero/unknown denominator produces null, not a misleading percentage.
+async function referenceComparison(input, output, before, after, inputBytes, outputBytes) {
+  const safeMeasure=async file=>{try{return await measureKilatFrame(file)}catch(error){return {metricsUnavailable:error.message}}};
+  const [a,b]=await Promise.all([safeMeasure(input),safeMeasure(output)]);
+  const fields={};
+  function record(name, original, processed) {
+    const numeric=typeof original==='number' && typeof processed==='number' && Number.isFinite(original) && Number.isFinite(processed);
+    const comparable=original!=null&&processed!=null;
+    const delta=numeric?processed-original:null;
+    fields[name]={original:original??null,processed:processed??null,delta,
+      percentChange:numeric&&original!==0?Number((100*delta/original).toFixed(4)):null,
+      status:!comparable?'unknown':numeric?(delta>0?'increased':delta<0?'decreased':'unchanged'):
+        original===processed?'unchanged':'changed'};
+  }
+  record('fileBytes',inputBytes,outputBytes);
+  for(const name of ['movieTimescale','movieDurationSeconds','trackCount','moovBytes','mdatCount'])record(name,a[name],b[name]);
+  for(const [kind,prefix] of [['vide','video'],['soun','audio']]){
+    const x=a.tracks?.find(t=>t.handler===kind),y=b.tracks?.find(t=>t.handler===kind);
+    for(const name of ['timescale','mediaDurationSeconds','samples','chunks','payloadBytes','keyframes','sttsEntries','cttsEntries'])
+      record(prefix+'.'+name,x?.[name],y?.[name]);
+    const s=kind==='vide'?primaryVideo(before):audioStreams(before)[0];
+    const z=kind==='vide'?primaryVideo(after):audioStreams(after)[0];
+    for(const name of ['codec_name','codec_tag_string','profile','pix_fmt','color_range','color_space','color_transfer','color_primaries'])
+      record(prefix+'.'+name,s?.[name],z?.[name]);
+    for(const name of ['width','height','bit_rate','sample_rate','channels']){
+      if(s?.[name]!=null||z?.[name]!=null)record(prefix+'.'+name,s?.[name]!=null?Number(s[name]):null,z?.[name]!=null?Number(z[name]):null);
+    }
+    if(kind==='vide')record('video.fps',parseRate(s?.avg_frame_rate),parseRate(z?.avg_frame_rate));
+  }
+  return {fields,originalStructure:a,processedStructure:b,
+    increased:Object.keys(fields).filter(k=>fields[k].status==='increased'),
+    decreased:Object.keys(fields).filter(k=>fields[k].status==='decreased'),
+    changed:Object.keys(fields).filter(k=>fields[k].status==='changed'),
+    playbackDecode:'passed-local-strict-decode',tiktokVerification:'not-tested'};
+}

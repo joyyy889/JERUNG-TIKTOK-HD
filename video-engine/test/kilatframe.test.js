@@ -17,7 +17,7 @@ test('KilatFrame preserves validated offsets and emits a decodable four-sample A
   try {
     await run(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=96x64:rate=30',
       '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '1',
-      '-c:v', 'libx264', '-c:a', 'aac', '-movflags', '+faststart', baseline]);
+      '-c:v', 'libx265', '-x265-params','pools=1:frame-threads=1', '-c:a', 'aac', '-ac','2', '-movie_timescale','1000', '-movflags', '+faststart', baseline]);
     const structure = await inspectKilatFrame(baseline);
     const info = await probe(baseline);
     const audio = info.streams.filter(stream => stream.codec_type === 'audio');
@@ -26,8 +26,14 @@ test('KilatFrame preserves validated offsets and emits a decodable four-sample A
       const measured = await patchKilatFrame(baseline, output, variant, { audio });
       const checked = await inspectKilatFrame(output);
       const delta = checked.tracks[0].firstChunkOffset - structure.tracks[0].firstChunkOffset;
-      assert.equal(delta, measured.primaryChunkOffsetDelta);
-      if (variant === 'V3' || variant === 'V4') assert.equal(delta, 2 * checked.moovSize + 64);
+      if (variant !== 'V4') assert.equal(delta, measured.primaryChunkOffsetDelta);
+      if (variant === 'V3') assert.equal(delta, 2 * checked.moovSize + 64);
+      if (variant === 'V4') {
+        assert.equal(checked.hiddenMoov.kind,'relative');
+        assert.equal(checked.top.map(b=>b.type).join(','),'ftyp,moov,free,free,mdat,mdat');
+        assert.equal(checked.tracks[0].samples,structure.tracks[0].samples);
+        assert.equal(checked.tracks[1].samples,structure.tracks[1].samples);
+      }
       if (variant !== 'V2') assert.equal(checked.hiddenMoov.freeSize, checked.moovSize + 20);
       if (variant !== 'V1') assert.equal(checked.mdats[1].size, 68);
       if (variant === 'V4') assert.equal(checked.tracks[1].lastChunkOffset, checked.mdats[1].offset + 8);
