@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, mkdtemp, open, readdir, rm, stat, statfs } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, open, readdir, rm, stat, statfs } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
 import { spawn } from 'node:child_process';
@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { compare, inspect, probe } from './media.mjs';
-import { methods, processMedia, settings } from './methods.mjs';
+import { methods, processMedia, settings, verifyHevcRemux } from './methods.mjs';
 import { classify, rendition, tiktokUrl, tikwm } from './tiktok.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -166,12 +166,16 @@ async function processRun(run) {
         save(run);
         item.media = item.id === 'original' ? run.original : await inspect(resultPath(run, item), stage);
         item.comparison = compare(run.original, item.media);
+        if (item.id === 'hevc-av-copy') verifyHevcRemux(run.original, item.media, item.comparison);
         item.status = 'complete';
         item.classification = item.comparison.issues.length ? 'Playback Issue' : 'Inconclusive';
       } catch (error) {
         item.status = 'failed';
         item.classification = 'Processing Failed';
         item.error = error.message.slice(-1800);
+        if (item.id === 'hq1' && item.error.includes('Compressed packet hashes differ')) {
+          item.error = 'HQ1 rejected this HEVC remux because its file-wide packet comparison changed. Track selection, packet interleaving, or changes to packet bytes can trigger this check. Try HQ3 · Verified HEVC A/V remux as a separate test. It checks the retained streams individually.';
+        }
         await rm(resultPath(run, item), { force: true });
       } finally {
         item.elapsedMs = Date.now() - begin;
@@ -449,6 +453,18 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="jerung-hq3.zip"' });
       await pipeline(zip.stdout, res);
       return;
+    }
+    if (req.method === 'POST' && action === 'reuse') {
+      if (run.filesRemoved || run.status !== 'completed') throw failure(409, 'A completed run with an available source is required');
+      const next = newUpload(run.name);
+      await space();
+      temporary = folder(next);
+      await mkdir(temporary, { mode: 0o700 });
+      await copyFile(sourcePath(run), sourcePath(next));
+      next.original = run.original;
+      save(next);
+      temporary = null;
+      return json(res, 201, next);
     }
     if (req.method === 'POST' && action === 'start') {
       const payload = await body(req);

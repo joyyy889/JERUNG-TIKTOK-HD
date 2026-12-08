@@ -23,7 +23,7 @@ A local Linux setup needs Node.js 24+, Python 3.11+, FFmpeg and FFprobe on `PATH
 
 1. Upload a source video up to 150 MiB. Confirm its metadata and preview, and select the methods to compare. Include **Original Video** for a byte-identical control. The method list shows what each tool changes and exposes supported upstream options.
 2. Start the selected methods. The lab queues heavy jobs sequentially. Active stages come from the engine or verifier. TMD additionally reports the time FFmpeg has encoded through. A method failure does not interrupt the remaining methods.
-3. Review the local output, engine time and total time, decoder and timing warnings, and source/output comparison. Download individual files or a ZIP of the completed outputs. Outputs flagged for playback issues remain available for research.
+3. Use **Reuse source in a new run** to try another method with the same uploaded file. Review the local output, engine time and total time, decoder and timing warnings, and source/output comparison. Download individual files or a ZIP of the completed outputs. Outputs flagged for playback issues remain available for research.
 4. If you upload a result to TikTok, upload it manually and record the resulting video link in that output's checkpoint form. Record observations immediately, after 24 and 72 hours, and after 7 days. Checkpoints preserve their actual recording time and can be entered more than once. They do not schedule uploads or network requests.
 5. Review the TikWM metadata and rendition evidence when available. You can attach a delivered MP4 or MOV yourself. Record what you observed and how you obtained the file. Checkpoint files are analyzed and then removed. The history dashboard uses the latest completed checkpoint for each method.
 
@@ -35,6 +35,7 @@ Commit IDs pin source revisions. MIT and GPL notices are included next to their 
 | --- | --- | --- |
 | Original Video | HQ3 control | Byte-for-byte copy, including a MOV source's extension. |
 | JERUNG HQ1 | [JERUNG HQ1](https://github.com/joyyy889/JERUNG-TIKTOK-HD/tree/0aa77216bbf950bb49bc70574f94b968372d2ece/video-engine), existing project code | Calls the `hq-hevc` path inherited unchanged from HQ1. H.264 is explicitly encoded as HEVC with x265. HEVC is stream-copied with verification. Audio is copied. |
+| HQ3 Verified HEVC A/V remux | HQ3 experimental method | Copies the primary HEVC track and all audio to MP4 and omits other streams. Verifies retained payloads, relative packet timelines, codec configuration, frame hashes, and A/V offsets before publishing. Select separately if HQ1 rejects the global packet list. |
 | JERUNG HQ2 | [JERUNG HQ2](https://github.com/joyyy889/JERUNG-TIKTOK-HD/tree/5d91af72a09e81a3b7f7cb23a055e31416c88999/video-engine), existing project code | Calls the timestamp engine, which stream-copies primary A/V, scales timing by two and sets the video timescale to 19200. It verifies video packets and timestamps. |
 | Trace | [TK-Optimize](https://github.com/motebaya/tk-optimize/tree/51c78b4ca4b9c3ae6739879566ad22170c5d9886), MIT | Runs `workflow.process_file` with optional bitrate preprocessing disabled. Transforms H.264 MP4 sample tables and metadata directly. Upstream-required HEVC-to-H.264 preprocessing is explicit in the method description. |
 | Stealth | [TK-Optimize](https://github.com/motebaya/tk-optimize/blob/51c78b4ca4b9c3ae6739879566ad22170c5d9886/tk_optimize/method_stream.py), MIT | Copies primary video, re-encodes AAC at the upstream 346 kb/s default, and applies the upstream duplicate-audio-track and sample-table changes. |
@@ -93,6 +94,8 @@ Two short derivatives used the same footage: an H.264/AAC MOV trimmed to 3 secon
 | TikUtils MOV encode and remux | Both yielded 90 decoded frames. Only the remux preserved video packet and pixel hashes. OBX audio triggered decode errors in both. |
 | ut0ku, LuisAlves10 | Matching video packet and pixel hashes. 180 frames decoded at about 30.08 FPS from the 60 FPS derivative and flagged for slow motion. ut0ku also correctly rejected the 30 FPS master. |
 | TMD standard, horizontal | Standard failed with FFmpeg's H.264/`hvc1` incompatibility. Horizontal yielded clean 1440×1080 HEVC at 60 FPS, 468 frames, in approximately 98 seconds on the test CPU. |
+
+An additional multitrack MOV test used the same HEVC footage with a second video track. It reproduced the HQ1 packet-hash rejection. HQ3 Verified HEVC A/V remux preserved the primary video and audio packet hashes, video timeline and decoded pixels on that file.
 
 The mobile-width Chromium workflow tested source upload, selection, sequential processing, a method failure alongside successful results, MP4 byte-range response, ZIP contents, metadata comparison, and SQLite history. It tested the delivered-file checkpoint path with the exact local control as evidence. That test exercised classification logic and did not represent a TikTok upload. The existing HQ engine suite also passed. Live TikWM rendition availability, physical iPhone Safari playback, and a new Codespaces build were not verified in this environment.
 

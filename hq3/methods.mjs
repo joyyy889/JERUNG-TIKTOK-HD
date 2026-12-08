@@ -17,6 +17,7 @@ const deliveryOptions = {
 export const methods = [
   ['original', 'Original Video', 'Byte-identical control'],
   ['hq1', 'JERUNG HQ1', 'HEVC stream copy or explicit H.264 → HEVC encode; audio copy'],
+  ['hevc-av-copy', 'HQ3 · Verified HEVC A/V remux', 'HEVC input only. Copies the primary video and all audio. Omits other tracks and verifies each retained stream.'],
   ['hq2', 'JERUNG HQ2', 'Video and audio stream copy with timestamp remux'],
   ['noblur', 'NoBlur · Inflate', 'Container and video sample-table patch', unsupported('Source is available but no redistribution license was found')],
   ['noblur-vfi', 'NoBlur · VFI + Inflate', 'Interpolation, re-encode and sample-table patch', unsupported('Source is available but no redistribution license was found')],
@@ -72,10 +73,45 @@ const tmd = {
   vertical: ['libx265', '8000k', '256k', 1080, 1440, 60, 23]
 };
 
+export function verifyHevcRemux(source, output, comparison) {
+  const tracksMatch = (before, after) => {
+    const a = source.packets.tracks[before.index];
+    const b = output.packets.tracks[after.index];
+    return a?.sha256 && a.sha256 === b?.sha256 &&
+      a.timelineSha256 && a.timelineSha256 === b.timelineSha256 &&
+      before.codec_name === after.codec_name &&
+      before.extradata_hash === after.extradata_hash;
+  };
+  const audioMatches = source.audio.length === output.audio.length &&
+    source.audio.every((audio, index) => tracksMatch(audio, output.audio[index]));
+  const geometryMatches = ['width', 'height', 'sample_aspect_ratio', 'pix_fmt',
+    'color_range', 'color_space', 'color_transfer', 'color_primaries']
+    .every(key => source.video[key] === output.video[key]);
+  const syncMatches = source.audioSync.every((track, index) =>
+    ['startDeltaSeconds', 'endDeltaSeconds'].every(key => {
+      const before = track[key];
+      const after = output.audioSync[index]?.[key];
+      return before === after || (Number.isFinite(before) && Number.isFinite(after) && Math.abs(before - after) <= 0.005);
+    }));
+  if (source.packets.error || output.packets.error || !source.decode.ok || !output.decode.ok ||
+      !comparison.samePixels || !tracksMatch(source.video, output.video) ||
+      !audioMatches || !geometryMatches || !syncMatches || comparison.issues.length) {
+    throw new Error('HEVC remux rejected: retained streams did not pass packet, decoded-frame, timing, or metadata verification.');
+  }
+}
+
 export async function processMedia(id, input, output, meta, options, stage, tempDirectory) {
   const onLine = line => { if (line.trim()) stage(line.slice(0, 200)); };
   const env = { TMPDIR: tempDirectory, PYTHONUNBUFFERED: '1', PYTHONDONTWRITEBYTECODE: '1' };
   if (id === 'original') return copyFile(input, output);
+  if (id === 'hevc-av-copy') {
+    if (meta.video.codec_name !== 'hevc') throw new Error('This remux requires HEVC video.');
+    stage('Copying the primary HEVC video and audio tracks');
+    return run('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-protocol_whitelist', 'file,pipe',
+      '-i', input, '-map', `0:${meta.video.index}`, '-map', '0:a?', '-map_metadata', '0',
+      '-map_chapters', '0', '-c', 'copy', '-tag:v', 'hvc1', '-write_tmcd', '0',
+      '-movflags', '+faststart', output], { env });
+  }
   if (id === 'hq1' || id === 'hq2') {
     if (id === 'hq1') stage(meta.video.codec_name === 'hevc' ? 'HEVC stream copy and integrity verification' : 'Explicit H.264 to HEVC encoding');
     return run(process.execPath, [script('hq.mjs'), input, output], {

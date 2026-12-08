@@ -92,6 +92,8 @@ function selection() {
   }
   const selected = [...methodControls.values()].filter(({ checkbox }) => checkbox.checked && !checkbox.disabled);
   $('selected').textContent = `${selected.length} selected`;
+  $('reuse').hidden = current?.status !== 'completed' || !!current.filesRemoved;
+  $('start').hidden = !$('reuse').hidden;
   $('start').disabled = current?.status !== 'ready' || current.filesRemoved || !selected.length;
   $('run-context').textContent = current?.filesRemoved ? 'Video files cleared' :
     ({ ready: 'Ready to run', queued: 'Waiting in queue', running: 'Processing sequentially', completed: 'Run complete' })[current?.status] ?? 'Upload a source to start';
@@ -445,6 +447,18 @@ $('drop').addEventListener('drop', event => {
 $('select-all').addEventListener('click', () => setSelected(true));
 $('deselect-all').addEventListener('click', () => setSelected(false));
 $('start').addEventListener('click', start);
+$('reuse').addEventListener('click', async () => {
+  const id = current?.id;
+  if (!id) return;
+  $('reuse').disabled = true;
+  notice();
+  try {
+    const run = await api(endpoint(id) + '/reuse', { method: 'POST' });
+    if (current?.id === id) selectRun(run);
+  } catch (error) { notice(error.message); }
+  finally { $('reuse').disabled = false; }
+});
+
 addEventListener('hashchange', navigate);
 try {
   ({ methods, phases } = await api('/api/methods'));
