@@ -1,18 +1,27 @@
 #!/usr/bin/env node
 import { optimizeVideo } from './optimizer.js';
 
-const [, , input, output, flag, method, resolutionFlag, resolution, ...extra] = process.argv;
-const validMethod = flag === undefined || (flag === '--method' && method);
-const validResolution = method === 'resize'
-  ? resolutionFlag === '--resolution' && resolution
-  : resolutionFlag === undefined;
-if (!input || !output || !validMethod || !validResolution || extra.length) {
-  console.error('Usage: npm run optimize -- <input.mp4|input.mov> <output.mp4> [--method hdr|jerung|resize [--resolution hd|2k|4k]]');
+const usage = 'Usage: npm run optimize -- <input.mp4|input.mov> <output.mp4> [--method hdr|jerung|resize] [--resolution hd|2k|4k] [--kilatframe V0|V1|V2|V3|V4]';
+const [, , input, output, ...args] = process.argv;
+const flags = new Map();
+for (let i = 0; i < args.length; i += 2) {
+  const [flag, value] = args.slice(i, i + 2);
+  if (!['--method', '--resolution', '--kilatframe'].includes(flag) || !value || flags.has(flag)) {
+    console.error(usage);
+    process.exit(2);
+  }
+  flags.set(flag, value);
+}
+const method = flags.get('--method');
+const resolution = flags.get('--resolution');
+const kilatframe = flags.get('--kilatframe');
+if (!input || !output || (method === 'resize') !== Boolean(resolution)) {
+  console.error(usage);
   process.exit(2);
 }
 
 try {
-  const result = await optimizeVideo(input, output, { method, resolution });
+  const result = await optimizeVideo(input, output, { method, resolution, kilatframe });
   console.log(JSON.stringify(result, null, 2));
 } catch (error) {
   console.error(JSON.stringify({ success: false, error: error.message }, null, 2));
