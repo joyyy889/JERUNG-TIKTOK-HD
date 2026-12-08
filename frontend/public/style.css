@@ -230,3 +230,11 @@ body:not(.admin-page) .audit-upload,body:not(.admin-page) .audit-meta div{backgr
 .ws-review-weekly { color: #60a5fa; }
 .ws-review-monthly { color: #c084fc; }
 .ws-review-lifetime { color: #facc15; }
+
+#live-reviews .tile, #review-moderation .tile { margin: 10px 0; }
+#live-reviews [data-review-more][hidden], #review-moderation [data-admin-more][hidden] { display: none; }
+.review-form textarea { width: 100%; resize: vertical; }
+.review-form fieldset { border: 1px solid var(--line); border-radius: 12px; margin: 12px 0; }
+.review-stars { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.review-stars label { display: inline-flex; align-items: center; gap: 4px; }
+.review-stars input { width: auto; accent-color: var(--accent); }
