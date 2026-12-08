@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { compare, inspect, probe } from './media.mjs';
-import { methods, outputExtension, processMedia } from './methods.mjs';
+import { methods, processMedia, validateMp4Container } from './methods.mjs';
 import { analyzeOutput } from './kilat-analysis.mjs';
 import { classify, rendition, tiktokUrl, tikwm } from './tiktok.mjs';
 
@@ -36,7 +36,18 @@ const get = id => {
 const all = () => db.prepare('SELECT state FROM runs ORDER BY created DESC').all().map(row => JSON.parse(row.state));
 const folder = run => path.join(mediaDir, run.id);
 const sourcePath = run => path.join(folder(run), 'source' + run.ext);
-const resultPath = (run, item) => path.join(folder(run), item.id + outputExtension(item.id, run.ext));
+const resultPath = (run, item) => path.join(folder(run), item.id + '.mp4');
+async function downloadableOutput(run, item) {
+  if (item?.status !== 'complete') return null;
+  const file = resultPath(run, item);
+  if (item.outputFormat === 'mp4') return file;
+  try {
+    await validateMp4Container(file);
+    return file;
+  } catch {
+    return null;
+  }
+}
 const failure = (status, message) => Object.assign(new Error(message), { status });
 
 let running = false;
@@ -167,6 +178,7 @@ async function processRun(run) {
         }
         const output = resultPath(run, item);
         item.engine = await processMedia(method, sourcePath(run), output, workspace, stage, baselines);
+        item.outputFormat = 'mp4';
         item.processMs = Date.now() - begin;
         item.status = 'verifying';
         item.stage = 'Verifying output';
@@ -444,14 +456,19 @@ const server = createServer(async (req, res) => {
     if (read && !action) return json(res, 200, run);
     if (read && action === 'source') return await video(req, res, run, sourcePath(run), run.name);
     if (read && action === 'output' && item?.status === 'complete') {
-      const file = resultPath(run, item);
+      const file = await downloadableOutput(run, item);
+      if (!file) throw failure(409, 'This archived output is unavailable as a validated MP4. Reuse its source to regenerate it.');
       return await video(req, res, run, file, path.basename(file));
     }
     if (req.method === 'GET' && action === 'zip') {
       if (run.filesRemoved) throw failure(410, 'Video files have been cleared');
-      const files = run.results.filter(x => x.status === 'complete').map(x => resultPath(run, x));
       if (run.status !== 'completed') throw failure(409, 'Wait for processing to finish before exporting');
       withReader(run, res);
+      const files = [];
+      for (const result of run.results) {
+        const file = await downloadableOutput(run, result);
+        if (file) files.push(file);
+      }
       temporary = await mkdtemp(path.join(tmpdir(), 'hq3-report-'));
       const report = path.join(temporary, 'diagnostics.json');
       await writeFile(report, JSON.stringify(run, null, 2));

@@ -11,7 +11,7 @@ from time import perf_counter
 from zipfile import ZipFile, ZIP_STORED
 
 from hq3.bmff import Invalid, MediaFile, Unsupported, hash_range, hierarchy, sample_hashes
-from hq3.binary_experiments import box_changes, describe, validate, write_movie
+from hq3.binary_experiments import box_changes, describe, mp4_benchmark, require_mp4, validate, write_movie
 
 METHODS = {
     "matrix_c": ("matrix", None),
@@ -84,6 +84,7 @@ def matrix_output(source, hashes, target, row, decoder, pending):
         try:
             attempt["internalChanges"] = write_movie(source, candidate, "matrix", name)
             with MediaFile(candidate) as output:
+                require_mp4(output)
                 validate(source, output, hashes, "matrix", name)
                 attempt["moovHierarchyAfter"] = hierarchy([output.moov])
             attempt["structuralStatus"] = "PASS"
@@ -130,6 +131,7 @@ def method_result(source, original, hashes, name, target, run_length, decoder, p
         stage("Validating output structure, timing and encoded sample hashes")
         with MediaFile(target) as output:
             try:
+                require_mp4(output)
                 found = validate(source, output, hashes, engine, argument)
             except Unsupported as exc:
                 raise Invalid(f"Output validation rejected the structure: {exc}") from exc
@@ -151,7 +153,7 @@ def method_result(source, original, hashes, name, target, run_length, decoder, p
             raise Invalid("Independent decoder rejected the output; see playback diagnostics")
         row.update(status="PASS" if changed else "NO_CHANGE", file=target.name)
     except (Invalid, Unsupported, OSError) as exc:
-        row["status"] = "UNSUPPORTED" if isinstance(exc, Unsupported) and not written else "FAILED"
+        row["status"] = "FAILED"
         row["reason"] = str(exc)
         if (written or isinstance(exc, Invalid)) and row["structuralValidation"] != "PASS":
             row["structuralValidation"] = "FAILED"
@@ -199,27 +201,35 @@ def run(source, selected, run_length, destination):
     with TemporaryDirectory(prefix=".jerung-experiment-", dir=destination.parent) as scratch:
         staged = Path(scratch) / "run"
         staged.mkdir()
-        extension = source.suffix.lower()
-        benchmark = staged / f"00_original{extension}"
-        shutil.copyfile(source, benchmark)
-        report = {"source": source.name, "benchmark": benchmark.name, "results": []}
+        benchmark = staged / "00_original.mp4"
+        snapshot = Path(scratch) / ("source" + source.suffix.lower())
+        shutil.copyfile(source, snapshot)
+        report = {"source": source.name, "results": []}
         try:
-            with MediaFile(benchmark) as movie:
+            with MediaFile(snapshot) as movie:
                 hashes = {track.id: sample_hashes(movie, track) for track in movie.tracks}
                 report["original"] = describe(movie, hashes)
+                report["benchmarkConverted"] = mp4_benchmark(movie, benchmark, hashes)
+            report["benchmark"] = benchmark.name
+            with MediaFile(benchmark) as movie:
+                control = describe(movie, hashes)
+                report["mp4Benchmark"] = control
+                if report["benchmarkConverted"]:
+                    report["mp4ConversionBoxChanges"] = box_changes(report["original"], control)
                 plan, pending = decode_plan(movie.tracks)
                 report["original"]["playback"] = playback(benchmark, plan, pending)
                 for name in selected:
-                    target = staged / f"{NUMBERS[name]:02}_{name}{extension}"
-                    result = method_result(movie, report["original"], hashes, name, target, run_length, plan, pending)
+                    target = staged / f"{NUMBERS[name]:02}_{name}.mp4"
+                    result = method_result(movie, control, hashes, name, target, run_length, plan, pending)
                     report["results"].append(result)
                     print(f'{name}: {result["status"]} · playback {result["playback"]["status"]}', flush=True)
         except (Unsupported, Invalid) as exc:
-            report["sourceError"] = str(exc)
+            benchmark.unlink(missing_ok=True)
+            report["sourceError"] = f"Lossless MP4 output unavailable: {exc}"
             for name in selected:
-                report["results"].append({"method": name, "status": "UNSUPPORTED" if isinstance(exc, Unsupported) else "FAILED",
-                                          "reason": str(exc), "structuralValidation": "NOT_RUN",
-                                          "playback": {"status": "PENDING", "reason": "Source is outside the supported profile"}})
+                report["results"].append({"method": name, "status": "FAILED",
+                                          "reason": report["sourceError"], "structuralValidation": "NOT_RUN",
+                                          "playback": {"status": "PENDING", "reason": "No compatible MP4 benchmark"}})
         reports(staged, report)
         with ZipFile(staged / ARCHIVE, "x", compression=ZIP_STORED) as bundle:
             for file in sorted(staged.iterdir()):

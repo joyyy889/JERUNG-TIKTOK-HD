@@ -1,7 +1,7 @@
 import { copyFile, readFile, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { patchKilatFrame } from '../video-engine/src/kilatframe.js';
+import { inspectKilatFrame, patchKilatFrame } from '../video-engine/src/kilatframe.js';
 import { probe, run } from './media.mjs';
 
 const hqEntry = fileURLToPath(new URL('./hq.mjs', import.meta.url));
@@ -20,7 +20,7 @@ const binaryMethods = [
 
 export const methods = [
   { id: 'original', engine: 'original', variant: null, name: 'Original Video (Benchmark)',
-    operation: 'Byte-identical copy for the benchmark.' },
+    operation: 'Preserve the original samples and timing in a compatible MP4 benchmark.' },
   { id: 'hq1-v4', engine: 'hq1', variant: 'V4', name: 'JERUNG HQ1 V4 — Full Patch',
     operation: 'Run HQ1 and apply both container patches with the four-sample AAC tail replacement.' },
   ...binaryMethods.map(([id, name, operation]) => ({
@@ -28,20 +28,20 @@ export const methods = [
   }))
 ];
 
-export function outputExtension(id, sourceExtension) {
-  return id === 'original' || methods.some(method => method.id === id && method.engine === 'binary')
-    ? sourceExtension : '.mp4';
+const mp4Brand = /^(?:isom|iso[2-9]|mp4[12]|avc1|hvc1|hev1|dby1|dvh1|M4V )$/;
+
+export async function validateMp4Container(file) {
+  const meta = await probe(file);
+  if (!mp4Brand.test(meta.format.tags?.major_brand ?? '')) {
+    throw new Error('Output does not declare a compatible MP4 file type');
+  }
+  await inspectKilatFrame(file);
 }
 
 export async function processMedia(method, input, output, workspace, stage, baselines) {
   const selected = methods.find(entry => entry.id === method?.id);
   if (!selected) throw new Error('Unknown HQ3 processing method');
-  if (selected.id === 'original') {
-    stage('Copying the benchmark video');
-    await copyFile(input, output);
-    return { patch: null };
-  }
-  if (selected.engine === 'binary') {
+  if (selected.id === 'original' || selected.engine === 'binary') {
     const target = path.join(workspace, selected.id + path.extname(output));
     const report = path.join(workspace, selected.id + '.json');
     await run('python3', ['-m', 'hq3.binary_worker', input, selected.id, target, report], {
@@ -50,6 +50,12 @@ export async function processMedia(method, input, output, workspace, stage, base
     stage('Reading the binary validation report');
     const binary = JSON.parse(await readFile(report, 'utf8'));
     if (!['PASS', 'NO_CHANGE'].includes(binary.status)) {
+      if (selected.id === 'original' && binary.reason?.includes('Unsupported visual extension uuid')) {
+        // A valid MP4 benchmark can retain an opaque vendor UUID unchanged.
+        await validateMp4Container(input);
+        await copyFile(input, output);
+        return { patch: null };
+      }
       throw Object.assign(new Error(binary.reason ?? 'Binary experiment failed'), { binary });
     }
     await rename(target, output);
@@ -66,5 +72,10 @@ export async function processMedia(method, input, output, workspace, stage, base
   baselines.set('hq1', { base });
   stage('Applying KilatFrame V4');
   const patch = await patchKilatFrame(base, output, 'V4', { ...await probe(base), retainInvalid: true });
+  try {
+    await validateMp4Container(output);
+  } catch (error) {
+    throw new Error(`HQ1 V4 output failed MP4 container validation: ${error.message}`);
+  }
   return { core, patch };
 }

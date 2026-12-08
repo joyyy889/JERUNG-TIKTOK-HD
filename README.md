@@ -1,6 +1,6 @@
 # JERUNG HQ3 R&D Lab
 
-The HQ3 workbench offers eleven methods: the byte-identical Original Video benchmark, JERUNG HQ1 V4, and the nine binary experiments listed below. Only Original Video is selected by default. Each selected method starts from the same original upload.
+The HQ3 workbench offers eleven methods: the Original Video benchmark, JERUNG HQ1 V4, and the nine binary experiments listed below. Only Original Video is selected by default. Each selected method starts from the same original upload.
 
 ## Codespaces
 
@@ -23,9 +23,9 @@ Use a new ZIP path. The archive includes the output media, a summary, source ana
 
 ## Engine routing and validation
 
-- **Original Video** verifies a byte-identical copy.
+- **Original Video** keeps a compatible MP4 byte-identical. A compatible MOV is exported as a lossless MP4 benchmark, with the stored source left unchanged.
 - **JERUNG HQ1 V4** runs the existing HQ1 core, then applies the existing V4 patch to its result. V4 creates a hidden MOOV, adds the 68-byte secondary MDAT and replaces the last four AAC samples. It requires one AAC-LC mono or stereo track with at least four samples. The workbench retains HQ1 files for inspection if playback validation fails.
-- **Binary experiments** call the same Python implementation as the standalone runner. Their structural and sample-integrity checks run in Python. An invalid binary artifact is excluded from downloads. If no independent decoder is present, playback remains pending. Binary outputs retain the source container extension.
+- **Binary experiments** call the same Python implementation as the standalone runner. Their structural and sample-integrity checks run in Python. An invalid binary artifact is excluded from downloads. If no independent decoder is present, playback remains pending. Every exported result is a validated MP4. The binary methods normalize compatible MOV container metadata, including file brands, local references and QuickTime AAC wrappers, and verify samples and timing before patching. Unsupported conversion produces a failure report without a video. Archived MOV results require a rerun to generate downloadable MP4s.
 
 The source preview, HQ1, and optional post-upload checkpoint analysis continue to use the workbench media tools. HQ2 and the other HQ1 variants are no longer executable from the HQ3 registry; existing history remains available.
 
@@ -42,7 +42,7 @@ The standalone runner uses the same binary methods as the workbench and runs ind
 python3 hq3_experiment.py input.mp4
 ```
 
-This runs the nine methods independently on the same original snapshot. A MOV keeps its `.mov` extension. Find `00_original`, the accepted numbered outputs, `analysis_report.json`, `comparison_report.txt`, `validation_report.txt` and `jerung-hq3-experiment-results.zip` in `jerung-hq3-experiment-results/`. Use a fresh directory for a repeated run. Individual methods retain their normal file numbers.
+This runs the nine methods independently on the same original snapshot. The original input is unchanged. Compatible MOV inputs are converted losslessly, and every exported video uses `.mp4`. Find `00_original`, the accepted numbered outputs, `analysis_report.json`, `comparison_report.txt`, `validation_report.txt` and `jerung-hq3-experiment-results.zip` in `jerung-hq3-experiment-results/`. Use a fresh directory for a repeated run. Individual methods retain their normal file numbers.
 
 ```bash
 python3 hq3_experiment.py input.mov --method shift_d --method canonical_b \
@@ -57,6 +57,6 @@ HQ3_BINARY_TEST_VIDEO=/path/to/compatible.mov python3 -m unittest hq3.test_binar
 | `06_interleave_a` to `08_interleave_c` | Group video samples into chunks of 12, 4 or 1 and place audio chunks based on the original movie-relative decode timeline. Rebuild STSC and chunk offsets. The MDAT layout can change while each encoded sample remains intact. |
 | `09_canonical_b` | Split STTS and CTTS runs into groups of at most eight samples by default. Change this with `--canonical-run-length`. |
 
-The integrity validator checks every encoded sample SHA-256 by track and index, rational DTS and composition offsets, sample durations, edit lists, keyframes, codec and HDR/Dolby Vision data, and chunk bounds. Reports show the original and output atom positions, candidate results, box changes, exact rates and timescales, and sample and chunk counts. If the method produces byte-identical output, it reports `NO_CHANGE`. Failed and unsupported outputs are excluded from the ZIP and recorded in the reports. Their presence makes the command exit nonzero after export.
+The integrity validator checks every encoded sample SHA-256 by track and index, rational DTS and composition offsets, sample durations, edit lists, keyframes, codec and HDR/Dolby Vision data, and chunk bounds. Reports show the original and output atom positions, candidate results, box changes, exact rates and timescales, and sample and chunk counts. If the method produces byte-identical output, it reports `NO_CHANGE`. Failed outputs (including unsupported lossless conversions) are excluded from the ZIP and recorded in the reports. Their presence makes the command exit nonzero after export.
 
 The supported profile is a self-contained, unfragmented MP4 or MOV with one H.264 or HEVC video track, optional AAC, one MDAT, and one codec description per track. QuickTime track aperture metadata (`tapt`, including `clef`, `prof`, and `enof`) is validated and preserved. Sample descriptions may point to any declared local `url ` or QuickTime `alis` reference. Complex edits, unknown position-sensitive boxes or extensions, unsupported sample groupings, encryption and external references are rejected. The parser accepts up to one million samples and eight tracks. For independent decoding, the runner can use system GStreamer with `qtdemux`, H.264 `openh264dec` or HEVC `libde265dec`, and AAC `faad` when audio is present, plus the corresponding parser plugins. If these tools or plugins are absent, playback is reported as `PENDING`. An independent decode pass establishes decoder acceptance. Real-time playback smoothness and TikTok transcoding behavior require separate tests.

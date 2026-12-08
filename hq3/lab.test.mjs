@@ -3,7 +3,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { compare, inspect } from './media.mjs';
 import { validatePlaybackFps } from './kilat-analysis.mjs';
-import { methods, outputExtension, processMedia } from './methods.mjs';
+import { methods, processMedia } from './methods.mjs';
 import { classify, tiktokUrl } from './tiktok.mjs';
 
 test('the catalog contains exactly the eleven active HQ3 methods', async () => {
@@ -12,8 +12,6 @@ test('the catalog contains exactly the eleven active HQ3 methods', async () => {
   for (const id of ['hq1', 'hq1-v1', 'hq1-v2', 'hq1-v3', 'hq2']) {
     await assert.rejects(processMedia({ id }), /Unknown HQ3 processing method/);
   }
-  assert.equal(outputExtension('matrix_c', '.mov'), '.mov');
-  assert.equal(outputExtension('hq1-v4', '.mov'), '.mp4');
 });
 
 test('FPS validation uses decoded presentation cadence and the engine scale', () => {

@@ -10,7 +10,7 @@ from zipfile import ZipFile
 
 import hq3_experiment
 from hq3.bmff import Box, Invalid, MediaFile, Unsupported, clock, pack, rows, sample_hashes, unpack
-from hq3.binary_experiments import canonical, set_offsets, shift, validate, write_movie
+from hq3.binary_experiments import canonical, mp4_benchmark, require_mp4, set_offsets, shift, validate, write_movie
 
 
 class TimingTests(TestCase):
@@ -69,12 +69,23 @@ class MediaTests(TestCase):
         with ZipFile(target / hq3_experiment.ARCHIVE) as archive:
             self.assertIsNone(archive.testzip())
             report = json.loads(archive.read("analysis_report.json"))
-            self.assertEqual(archive.read(report["benchmark"]), self.source.read_bytes())
+            self.assertEqual(report["benchmark"], "00_original.mp4")
+            self.assertFalse(any(name.endswith(".mov") for name in archive.namelist()))
+            if not report["benchmarkConverted"]:
+                self.assertEqual(archive.read(report["benchmark"]), self.source.read_bytes())
+            with MediaFile(self.source) as original:
+                hashes = {track.id: sample_hashes(original, track) for track in original.tracks}
+                with MediaFile(target / report["benchmark"]) as benchmark:
+                    require_mp4(benchmark)
+                    validate(original, benchmark, hashes, "mp4", None)
             self.assertEqual(len(report["results"]), 9)
             for result in report["results"]:
                 self.assertIn(result["status"], ("PASS", "NO_CHANGE"))
                 self.assertTrue(all(track["sha256Match"] for track in result["sampleHashComparison"]))
                 self.assertIn(result["file"], archive.namelist())
+                with MediaFile(target / result["file"]) as output:
+                    require_mp4(output)
+                    self.assertEqual({track.id: sample_hashes(output, track) for track in output.tracks}, hashes)
             matrix = report["results"][0]
             self.assertTrue(matrix["mdatPayloadMatches"])
             self.assertEqual(matrix["selectedCandidate"], "padding")
@@ -87,8 +98,11 @@ class MediaTests(TestCase):
             return write_movie(source, target, method, argument)
 
         output = self.work / "matrix.mp4"
+        benchmark = self.work / "benchmark.mp4"
         with MediaFile(self.source) as source:
             hashes = {track.id: sample_hashes(source, track) for track in source.tracks}
+            mp4_benchmark(source, benchmark, hashes)
+        with MediaFile(benchmark) as source:
             with patch.object(hq3_experiment, "write_movie", side_effect=reject_advanced):
                 result = {}
                 self.assertEqual(hq3_experiment.matrix_output(source, hashes, output, result, None, "test"), "standard")
@@ -111,8 +125,10 @@ class MediaTests(TestCase):
         destination = self.work / "export"
         self.assertEqual(hq3_experiment.run(source, ["matrix_c"], 8, destination), 1)
         report = json.loads((destination / "analysis_report.json").read_text())
-        self.assertEqual(report["results"][0]["status"], "UNSUPPORTED")
-        self.assertFalse((destination / "01_matrix_c.mov").exists())
+        self.assertEqual(report["results"][0]["status"], "FAILED")
+        self.assertFalse(list(destination.glob("*.mp4")))
+        with ZipFile(destination / hq3_experiment.ARCHIVE) as archive:
+            self.assertFalse(any(name.endswith((".mov", ".mp4")) for name in archive.namelist()))
 
     def save_modified_source(self, source, path):
         if source.moov.start < source.mdat.start:
@@ -183,7 +199,7 @@ class MediaTests(TestCase):
             with self.subTest(kinds=kinds):
                 input_file = self.work / f"local-{len(kinds)}.mov"
                 target = self.work / f"results-{len(kinds)}"
-                dref = self.source_with_references(input_file, [
+                self.source_with_references(input_file, [
                     Box(kind, body=pack("I", 1)) for kind in kinds
                 ], len(kinds))
                 with patch.object(hq3_experiment, "decode_plan", return_value=(None, "decoder disabled in unit test")):
@@ -192,7 +208,10 @@ class MediaTests(TestCase):
                 self.assertEqual(len(report["results"]), 9)
                 for result in report["results"]:
                     self.assertEqual(result["structuralValidation"], "PASS")
-                    self.assertIn(dref, (target / result["file"]).read_bytes())
+                    dref = Box("dref", body=pack("II", 0, len(kinds)), children=[
+                        Box("url ", body=pack("I", 1)) for _ in kinds
+                    ])
+                    self.assertIn(dref.encoded(), (target / result["file"]).read_bytes())
 
     def test_external_and_inconsistent_references_remain_rejected(self):
         local = Box("alis", body=pack("I", 1))

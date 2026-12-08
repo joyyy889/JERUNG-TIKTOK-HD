@@ -5,8 +5,8 @@ from fractions import Fraction
 from hashlib import sha256
 
 from .bmff import (
-    Box, Invalid, MAX_MOOV, MAX_U32, MUTABLE, Movie, PADDING, Unsupported, clock,
-    edited_time, hash_range, header, hierarchy, pack, require, rows, sample_hashes,
+    Box, Invalid, MAX_MOOV, MAX_U32, MUTABLE, MediaFile, Movie, PADDING, Unsupported, clock,
+    edited_time, hash_range, header, hierarchy, only, pack, require, rows, sample_hashes, unpack,
     table, version, write_range,
 )
 
@@ -127,13 +127,116 @@ def set_offsets(track, offsets):
     table(node, fmt, ((offset,) for offset in offsets))
 
 
+MP4_BRANDS = {b"isom", b"mp41", b"mp42", b"avc1", b"hvc1", b"hev1", b"dby1", b"dvh1", b"M4V ",
+              *(f"iso{i}".encode() for i in range(2, 10))}
+
+
+def normalize_mp4(movie):
+    """Normalize understood QuickTime declarations, without touching samples or clocks."""
+    ftyp = only(movie.top, "ftyp")
+    major = ftyp.body[:4]
+    require(major == b"qt  " or major in MP4_BRANDS,
+            f"Unsupported MP4 conversion for source brand {major!r}", Unsupported)
+    if major == b"qt  ":
+        ftyp.body = b"isom" + pack("I", 512) + b"isomiso2mp41"
+    else:
+        brands = ftyp.body[8:]
+        ftyp.body = ftyp.body[:8] + b"".join(brands[i:i+4] for i in range(0, len(brands), 4)
+                                            if brands[i:i+4] != b"qt  ")
+
+    def visit(box):
+        if box.kind == "meta" and box.body == b"":
+            box.body = bytes(4)
+        if box.kind == "wide":
+            require(not box.body, "Unsupported nonempty QuickTime wide box", Unsupported)
+            box.kind = "free"
+        for child in box.children or []:
+            visit(child)
+
+    for box in movie.top:
+        visit(box)
+
+    for track_box, track in zip((b for b in movie.moov.children if b.kind == "trak"), movie.tracks):
+        mdia = only(track_box.children, "mdia")
+        handler = only(mdia.children, "hdlr")
+        if handler.body[4:8] == b"mhlr":
+            name = handler.body[24:]
+            require(not name or name[0] == len(name) - 1, "Unsupported QuickTime handler name", Unsupported)
+            handler.body = bytes(8) + handler.body[8:12] + bytes(12) + name[1:] + b"\0"
+        else:
+            require(handler.body[:8] == bytes(8) and handler.body[12:24] == bytes(12),
+                    "Unsupported media handler for MP4", Unsupported)
+        minf = only(mdia.children, "minf")
+        legacy_handler = only(minf.children, "hdlr", optional=True)
+        if legacy_handler is not None:
+            require(legacy_handler.body[:12] == bytes(4) + b"dhlrurl ",
+                    "Unsupported QuickTime media data handler", Unsupported)
+            minf.children.remove(legacy_handler)
+        dref = only(only(minf.children, "dinf").children, "dref")
+        for ref in dref.children:
+            # The parser has already required the self-contained flag and no alias payload.
+            ref.kind = "url "
+        sample = track.description
+        if sample.kind != "mp4a":
+            continue
+        audio_version, = unpack("H", sample.body, 8)
+        if audio_version == 1:
+            frames, packet, frame, width = unpack("IIII", sample.body, 28)
+            require(frames in {0, 960, 1024, 2048} and packet == frame == 0 and width in {0, 2},
+                    "Cannot convert the QuickTime AAC packet description to MP4 losslessly", Unsupported)
+        sample.body = sample.body[:8] + bytes(8) + sample.body[16:20] + bytes(4) + sample.body[24:28]
+        wave = only(sample.children, "wave", optional=True)
+        if wave is not None:
+            original_format = only(wave.children, "frma", optional=True)
+            marker = only(wave.children, "mp4a", optional=True)
+            require(original_format is None or original_format.body == b"mp4a",
+                    "Wave original format is not AAC", Unsupported)
+            require(marker is None or marker.body == bytes(4), "Unsupported QuickTime wave marker", Unsupported)
+            terminator = only(wave.children, "\x00\x00\x00\x00", optional=True)
+            require(terminator is None or not terminator.body, "Unsupported QuickTime wave terminator", Unsupported)
+            require(not any(b.kind == "esds" for b in sample.children), "Multiple AAC decoder configurations", Unsupported)
+            sample.children = [b for b in sample.children if b is not wave] + [
+                b for b in wave.children if b.kind in {"esds", "chan"}
+            ]
+        only(sample.children, "esds")
+        only(sample.children, "chan", optional=True)
+
+
+def require_mp4(movie):
+    # A normalized reparse must already have the permitted MP4 layout. Ignore
+    # padding and locations in the metadata comparison, as for the experiments.
+    normalized = Movie(movie.data)
+    normalize_mp4(normalized)
+    require(fixed_metadata(normalized.top) == fixed_metadata(movie.top)
+            and all(box.kind != "wide" for box in movie.top),
+            "Output still contains QuickTime-only declarations", Unsupported)
+
+
+def mp4_benchmark(source, target, hashes, *, copy_original=True):
+    """Produce a lossless MP4 control; return whether container bytes changed."""
+    try:
+        require_mp4(source)
+    except Unsupported:
+        write_movie(source, target, "mp4")
+        with MediaFile(target) as output:
+            require_mp4(output)
+            validate(source, output, hashes, "mp4", None)
+        return True
+    if copy_original:
+        with open(target, "xb") as output:
+            write_range(output, source.data, 0, len(source.data))
+    return False
+
+
 def write_movie(source, target, method, argument=None):
     movie = Movie(source.data)
     top = movie.top
     changes = []
     plan = None
     tracks = {t.id: t for t in movie.tracks}
-    if method == "matrix":
+    if method == "mp4":
+        normalize_mp4(movie)
+    elif method == "matrix":
         top, changes = matrix(movie, argument)
     elif method == "shift":
         for track in movie.tracks:
@@ -250,7 +353,11 @@ def fixed_metadata(boxes, prefix=""):
 
 def validate(source, result, source_hashes, method, argument):
     require((source.scale, source.duration) == (result.scale, result.duration), "Movie clock changed")
-    require(fixed_metadata(source.top) == fixed_metadata(result.top), "Fixed metadata or hierarchy changed")
+    reference = source
+    if method == "mp4":
+        reference = Movie(source.data)
+        normalize_mp4(reference)
+    require(fixed_metadata(reference.top) == fixed_metadata(result.top), "Fixed metadata or hierarchy changed")
     require([t.id for t in source.tracks] == [t.id for t in result.tracks], "Track order changed")
     if method != "interleave":
         require(mdat_hash(source) == mdat_hash(result), "Original MDAT payload changed")

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { analyzeOutput, containerEvidence } from './kilat-analysis.mjs';
 import { inspect, run } from './media.mjs';
-import { methods, outputExtension, processMedia } from './methods.mjs';
+import { methods, processMedia } from './methods.mjs';
 
 async function main(input, zip) {
   if (!input || !/\.(mp4|mov)$/i.test(input) || (zip && !/\.zip$/i.test(zip))) {
@@ -25,7 +25,7 @@ async function main(input, zip) {
     for (const method of methods) {
       const { id, engine, variant, name } = method;
       const stem = variant ? `${engine}-${variant}` : id;
-      const filename = stem + outputExtension(id, path.extname(source).toLowerCase());
+      const filename = stem + '.mp4';
       const output = target(filename);
       const result = { method: id, engine, variant };
       try {
