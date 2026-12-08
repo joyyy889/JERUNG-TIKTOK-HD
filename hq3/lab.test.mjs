@@ -3,15 +3,17 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { compare, inspect } from './media.mjs';
 import { validatePlaybackFps } from './kilat-analysis.mjs';
-import { methods, processMedia } from './methods.mjs';
+import { methods, outputExtension, processMedia } from './methods.mjs';
 import { classify, tiktokUrl } from './tiktok.mjs';
 
-test('the catalog includes the benchmark, HQ1 V0–V4 and HQ2 V0 alone', async () => {
-  assert.deepEqual(methods.map(method => method.id), ['original', 'hq1', 'hq1-v1', 'hq1-v2', 'hq1-v3', 'hq1-v4', 'hq2']);
-  await assert.rejects(
-    processMedia({ engine: 'hq2', variant: 'V4' }),
-    /KilatFrame variants are available only for HQ1/
-  );
+test('the catalog contains exactly the eleven active HQ3 methods', async () => {
+  assert.deepEqual(methods.map(method => method.id), ['original', 'hq1-v4', 'matrix_c',
+    'shift_a', 'shift_b', 'shift_c', 'shift_d', 'interleave_a', 'interleave_b', 'interleave_c', 'canonical_b']);
+  for (const id of ['hq1', 'hq1-v1', 'hq1-v2', 'hq1-v3', 'hq2']) {
+    await assert.rejects(processMedia({ id }), /Unknown HQ3 processing method/);
+  }
+  assert.equal(outputExtension('matrix_c', '.mov'), '.mov');
+  assert.equal(outputExtension('hq1-v4', '.mov'), '.mp4');
 });
 
 test('FPS validation uses decoded presentation cadence and the engine scale', () => {

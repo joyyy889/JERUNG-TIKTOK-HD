@@ -90,7 +90,7 @@ async function inspectOutput(method, source, output, engine, baselines, stage = 
     if (engine.patch) vsV0 = patchIssues(baseline.analysis, media, method.variant);
   }
   const structure = await containerEvidence(output);
-  const timingScale = engine.core?.timestampScale ?? (method.engine === 'hq2' ? 2 : 1);
+  const timingScale = engine.core?.timestampScale ?? 1;
   const fps = validatePlaybackFps(source, media, timingScale, method.engine === 'hq1');
   const comparison = compare(source, media, { expectedTimingScale: timingScale });
   comparison.issues = [...new Set([
@@ -107,6 +107,12 @@ function engineErrors(engine) {
 }
 
 export async function analyzeOutput(method, source, output, engine, baselines, stage) {
+  if (engine.binary) {
+    return {
+      comparison: { issues: [] },
+      validation: { status: engine.binary.playback.status === 'DECODED' ? 'passed' : 'pending', errors: [], warnings: [] }
+    };
+  }
   try {
     return await inspectOutput(method, source, output, engine, baselines, stage);
   } catch (error) {

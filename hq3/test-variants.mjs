@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { analyzeOutput, containerEvidence } from './kilat-analysis.mjs';
 import { inspect, run } from './media.mjs';
-import { methods, processMedia } from './methods.mjs';
+import { methods, outputExtension, processMedia } from './methods.mjs';
 
 async function main(input, zip) {
   if (!input || !/\.(mp4|mov)$/i.test(input) || (zip && !/\.zip$/i.test(zip))) {
@@ -24,8 +24,8 @@ async function main(input, zip) {
     const baselines = new Map();
     for (const method of methods) {
       const { id, engine, variant, name } = method;
-      const stem = id === 'original' ? id : `${engine}-${variant}`;
-      const filename = stem + (id === 'original' ? path.extname(source).toLowerCase() : '.mp4');
+      const stem = variant ? `${engine}-${variant}` : id;
+      const filename = stem + outputExtension(id, path.extname(source).toLowerCase());
       const output = target(filename);
       const result = { method: id, engine, variant };
       try {
@@ -38,6 +38,7 @@ async function main(input, zip) {
       } catch (error) {
         result.status = 'failed';
         result.error = error.message;
+        if (error.binary) result.binary = error.binary;
         await rm(output, { force: true });
       }
       await logs(stem, result);

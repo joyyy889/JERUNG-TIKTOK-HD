@@ -4,10 +4,10 @@ import { createReadStream } from 'node:fs';
 import { open, stat } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 
-export function run(command, args, { onLine, env, allowFailure = false } = {}) {
+export function run(command, args, { onLine, env, cwd, allowFailure = false } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
-      env: { ...process.env, ...env }, detached: true, stdio: ['ignore', 'pipe', 'pipe']
+      env: { ...process.env, ...env }, cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe']
     });
     let stdout = '';
     let stderr = '';

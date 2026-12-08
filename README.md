@@ -1,57 +1,42 @@
 # JERUNG HQ3 R&D Lab
 
-HQ3 compares the byte-identical Original Video benchmark, HQ1 V0–V4, and the original HQ2 engine. The workbench selects Original Video and HQ1 V0 by default. Choosing an HQ1 patch or running the terminal matrix opts into the experiments.
+The HQ3 workbench offers eleven methods: the byte-identical Original Video benchmark, JERUNG HQ1 V4, and the nine binary experiments listed below. Only Original Video is selected by default. Each selected method starts from the same original upload.
 
 ## Codespaces
 
-Create or update a Codespace from `jerung-hq-engine-3`. The dev container installs FFmpeg, FFprobe, and Info-ZIP and includes Node.js 24. Rebuild the container if the tools are absent. Local Linux uses the same tools and needs an FFmpeg build with libx265.
-
-Test all seven outputs from the same MP4 or MOV with one command from the repository root:
+Update the `jerung-hq-engine-3` Codespace and start the lab from the repository root. The dev container installs Python 3, FFmpeg, FFprobe, and Info-ZIP and provides Node.js 24.
 
 ```bash
-npm run test:kilatframe -- /path/to/source.mp4 /tmp/kilatframe-results.zip
+git pull --ff-only
+npm start
 ```
 
-Omit the ZIP path to create a timestamped ZIP in the current directory. The path must be new. The archive includes published MP4s, `summary.json`, `source-analysis.json`, and one JSON analysis or failure log per variant. Download the ZIP from the Codespaces file explorer or choose a workspace path for easier access. Variants that fail to generate files return a nonzero exit code after export. Generated files stay available even when playback validation fails. Web ZIP downloads include diagnostics for every selected method, including generation failures.
+Open the private HTTPS URL for port **3000** from **Ports**. Upload an MP4 or MOV, select individual methods or use **Select all** and **Deselect all**, then run the selection. HQ3 displays processing stages and separate validation status. **Download all as ZIP** exports every completed video and the diagnostics for all selected methods. Prior runs are available in history.
 
-For the private web workbench, run `npm start`, then open the forwarded HTTPS port **3000** from **Ports**. Safari requires the GitHub account with access to the Codespace. The workbench retains segmented uploads, a sequential test queue, previews, history, same-source reuse and output downloads. The terminal command exports the detailed analysis with the media.
+Run the same eleven-method registry and export from the terminal with:
 
-## Engine cores
+```bash
+npm run test:kilatframe -- /path/to/source.mp4 /tmp/hq3-results.zip
+```
 
-- **HQ1** retains its adaptive-bitrate H.264-to-HEVC and strict HEVC stream-copy paths. H.264 encoding uses a closed 30-frame GOP, zero B-frames and video track timescale equal to FPS when packet timestamps establish integer CFR. HEVC verifies per-track packets and timestamps, codec configuration, HDR and Dolby Vision signaling, and decoded frames. Multitrack dual-layer HEVC is rejected.
-- **HQ2** uses its original timestamp module. It copies the primary video and optional AAC and changes playback duration and video FPS. HQ3 checks its decoded cadence against half of the source rate, the expected result of its original 2× timestamp scaling.
-- Each engine runs once per source for the terminal matrix or a web run. V1–V4 independently patch the same HQ1 V0 output.
+Use a new ZIP path. The archive includes the output media, a summary, source analysis, and one diagnostic report per selected method.
 
-## Container variants
+## Engine routing and validation
 
-| Variant | Hidden MOOV | Secondary MDAT | Audio sample table |
-| --- | --- | --- | --- |
-| V0 | — | — | Unpatched HQ1 output |
-| V1 | FREE of size `MOOV_size + 20` | — | Original audio samples |
-| V2 | — | 68 bytes | Four valid AAC-LC silence units are present and unreferenced |
-| V3 | FREE of size `MOOV_size + 20` | 68 bytes | Same audio mapping as V2 |
-| V4 | FREE of size `MOOV_size + 20` | 68 bytes | Redirect the last four AAC samples to the new access units, preserving timestamp entries |
+- **Original Video** verifies a byte-identical copy.
+- **JERUNG HQ1 V4** runs the existing HQ1 core, then applies the existing V4 patch to its result. V4 creates a hidden MOOV, adds the 68-byte secondary MDAT and replaces the last four AAC samples. It requires one AAC-LC mono or stereo track with at least four samples. The workbench retains HQ1 files for inspection if playback validation fails.
+- **Binary experiments** call the same Python implementation as the standalone runner. Their structural and sample-integrity checks run in Python. An invalid binary artifact is excluded from downloads. If no independent decoder is present, playback remains pending. Binary outputs retain the source container extension.
 
-The hidden box contains a complete duplicate of the final visible MOOV. V3 and V4 use an additional FREE box to make the measured primary chunk offset delta `(2 × MOOV_size) + 64`. The secondary MDAT is an 8-byte header plus four 15-byte samples. The patcher validates the actual sample and timing tables and chunks before modifying the container and verifies all resulting offsets before writing it.
-
-V2–V4 require mono or stereo AAC-LC. V4 requires a single audio track with at least four samples. The patcher rejects unsupported structures such as fragmentation, external references, encryption, overlapping chunks, and pre-patch media over 512 MiB. This reconstruction uses AAC-LC silence for the replacement experiment. The original KilatFrame payload was unavailable for byte-level comparison.
-
-## Evidence and test results
-
-The report includes video and audio decoder outcomes, packet and codec configuration hashes, decoded video hashes, FPS, frame count, timestamps and GOPs, A/V offsets, HDR and Dolby Vision side data, top-level boxes, and per-track chunk offsets. FPS validation uses the decoded presentation interval from the first to last frame. This avoids counting the final frame's duration in the cadence check. The report still includes decoded average FPS for playback duration and FFprobe's declared rates. HQ1 treats a difference above 0.01 and up to 0.1 FPS as a warning when decoded frame count, duration and packet timestamps pass. Larger FPS differences, changes in frame count, and invalid duration or timestamps are flagged. The HQ2 validator still checks its original expected half-speed cadence. V1–V4 are also compared with HQ1 V0. V4 verifies the audio prefix up to the last four packets and the original audio timeline.
-
-The seven-output matrix was tested on a 320×240, 30 FPS H.264/AAC MP4. The benchmark matched the source byte for byte. HQ1 V0–V4 decoded at a 30 FPS cadence. Original HQ2 decoded at the expected 15 FPS cadence. All outputs decoded successfully. HQ1's patched outputs retained the V0 video packet hashes, decoded video and video timing. V4 changed the last four audio packets and passed audio decoding. HQ1 strict HEVC also passed real Dolby Vision Profile 5 and 8.1 fixtures. [MP4 test footage](https://raw.githubusercontent.com/mdn/learning-area/main/html/multimedia-and-embedding/video-and-audio-content/rabbit320.mp4) · [Dolby Vision fixtures](https://fate-suite.ffmpeg.org/mov/)
+The source preview, HQ1, and optional post-upload checkpoint analysis continue to use the workbench media tools. HQ2 and the other HQ1 variants are no longer executable from the HQ3 registry; existing history remains available.
 
 ```bash
 HQ3_TEST_VIDEO=/path/to/source.mp4 npm test
 npm --prefix video-engine test
 ```
 
-No TikTok transcoding or playback behavior is inferred from the container formulas. Private web jobs continue to store history in `hq3/data/` and clear media after 14 days by default. Prior runs remain available as archived records. TikTok observation tools are separate from the optimization methods.
-
 ## Standalone Python binary experiments
 
-The binary experiment runner is separate from the workbench and the HQ1/HQ2 engines. It uses Python 3.10 or later and the standard library for parsing, patching, validation and ZIP export. It never invokes FFmpeg or FFprobe. In a Codespace on this branch, run from the repository root:
+The standalone runner uses the same binary methods as the workbench and runs independently of HQ1 and HQ2. It uses Python 3.10 or later and the standard library for parsing, patching, validation and ZIP export. It never invokes FFmpeg or FFprobe. In a Codespace on this branch, run from the repository root:
 
 ```bash
 python3 hq3_experiment.py input.mp4

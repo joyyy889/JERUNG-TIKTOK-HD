@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { compare, inspect, probe } from './media.mjs';
-import { methods, processMedia } from './methods.mjs';
+import { methods, outputExtension, processMedia } from './methods.mjs';
 import { analyzeOutput } from './kilat-analysis.mjs';
 import { classify, rendition, tiktokUrl, tikwm } from './tiktok.mjs';
 
@@ -36,7 +36,7 @@ const get = id => {
 const all = () => db.prepare('SELECT state FROM runs ORDER BY created DESC').all().map(row => JSON.parse(row.state));
 const folder = run => path.join(mediaDir, run.id);
 const sourcePath = run => path.join(folder(run), 'source' + run.ext);
-const resultPath = (run, item) => path.join(folder(run), item.id + (item.id === 'original' ? run.ext : '.mp4'));
+const resultPath = (run, item) => path.join(folder(run), item.id + outputExtension(item.id, run.ext));
 const failure = (status, message) => Object.assign(new Error(message), { status });
 
 let running = false;
@@ -148,7 +148,6 @@ async function processRun(run) {
   let workspace;
   try {
     workspace = await mkdtemp(path.join(folder(run), 'work-'));
-    run.original = await inspect(sourcePath(run), stage => { run.stage = stage; save(run); });
     for (const item of run.results) {
       const begin = Date.now();
       let lastUpdate = 0;
@@ -163,6 +162,9 @@ async function processRun(run) {
         item.status = 'processing';
         stage('Running the selected engine');
         const method = methods.find(candidate => candidate.id === item.id);
+        if (method.engine !== 'binary' && !run.original.decode) {
+          run.original = await inspect(sourcePath(run), stage);
+        }
         const output = resultPath(run, item);
         item.engine = await processMedia(method, sourcePath(run), output, workspace, stage, baselines);
         item.processMs = Date.now() - begin;
@@ -174,6 +176,7 @@ async function processRun(run) {
         item.classification = item.validation.status === 'failed' ? 'Playback Issue' : 'Inconclusive';
       } catch (error) {
         item.status = 'failed';
+        if (error.binary) item.engine = { binary: error.binary };
         item.classification = 'Processing Failed';
         item.error = error.message.slice(-1800);
         await rm(resultPath(run, item), { force: true });
@@ -209,6 +212,8 @@ async function observationJob(run, item, observation, attached) {
         await receive(await rendition(observation.tikwm), destination);
       }
       observation.evidence = attached ? 'Operator-supplied file' : 'TikWM-delivered rendition';
+      if (!run.original.decode) run.original = await inspect(sourcePath(run));
+      if (!item.media?.decode) item.media = await inspect(resultPath(run, item));
       observation.media = await inspect(destination, stage => { observation.stage = stage; save(run); });
       observation.vsSource = compare(run.original, observation.media);
       observation.vsUpload = compare(item.media, observation.media);
@@ -489,7 +494,7 @@ const server = createServer(async (req, res) => {
       reserve(latest, () => processRun(latest));
       return json(res, 202, latest);
     }
-    if (req.method === 'POST' && action === 'observe' && item?.status === 'complete' && item.media?.decode) {
+    if (req.method === 'POST' && action === 'observe' && item?.status === 'complete' && (item.media?.decode || item.engine?.binary)) {
       const phase = url.searchParams.get('phase');
       if (!phases.includes(phase)) throw failure(400, 'Choose a checkpoint');
       const notes = (url.searchParams.get('notes') || '').slice(0, 600);

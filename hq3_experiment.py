@@ -112,7 +112,7 @@ def matrix_output(source, hashes, target, row, decoder, pending):
     return winner[1]
 
 
-def method_result(source, original, hashes, name, target, run_length, decoder, pending):
+def method_result(source, original, hashes, name, target, run_length, decoder, pending, stage=lambda _: None):
     begin = perf_counter()
     engine, argument = METHODS[name]
     if engine == "canonical":
@@ -121,11 +121,13 @@ def method_result(source, original, hashes, name, target, run_length, decoder, p
            "playback": {"status": "PENDING", "reason": "No structurally valid output to decode"}}
     written = False
     try:
+        stage("Applying binary patch and checking Matrix candidates" if engine == "matrix" else "Applying binary patch")
         if engine == "matrix":
             argument = matrix_output(source, hashes, target, row, decoder, pending)
         else:
             write_movie(source, target, engine, argument)
         written = True
+        stage("Validating output structure, timing and encoded sample hashes")
         with MediaFile(target) as output:
             try:
                 found = validate(source, output, hashes, engine, argument)
@@ -143,6 +145,7 @@ def method_result(source, original, hashes, name, target, run_length, decoder, p
                 output.data, 0, len(output.data)
             )
         if engine != "matrix":
+            stage("Checking independent playback verification availability")
             row["playback"] = playback(target, decoder, pending)
         if row["playback"]["status"] == "FAILED":
             raise Invalid("Independent decoder rejected the output; see playback diagnostics")

@@ -1,75 +1,70 @@
-import { copyFile } from 'node:fs/promises';
+import { copyFile, readFile, rename } from 'node:fs/promises';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { patchKilatFrame, variants } from '../video-engine/src/kilatframe.js';
+import { patchKilatFrame } from '../video-engine/src/kilatframe.js';
 import { probe, run } from './media.mjs';
 
 const hqEntry = fileURLToPath(new URL('./hq.mjs', import.meta.url));
-const titles = {
-  V0: 'Original engine',
-  V1: 'Hidden MOOV',
-  V2: 'Dual MDAT',
-  V3: 'Hidden MOOV and dual MDAT',
-  V4: 'Full patch with AAC tail replacement'
-};
-const descriptions = {
-  V1: 'Duplicate MOOV inside FREE. Original audio and video packets retained.',
-  V2: 'Append a 68-byte secondary MDAT with four unreferenced 15-byte AAC-LC silence samples.',
-  V3: 'Combine hidden MOOV and dual MDAT. Shift primary chunks by twice MOOV size plus 64 bytes.',
-  V4: 'Apply both container patches and map the final four AAC samples to the secondary MDAT.'
-};
-
-export const methods = [
-  { id: 'original', engine: 'original', variant: null, name: 'Original Video',
-    operation: 'Byte-identical copy for the benchmark.' },
-  ...variants.map(variant => ({
-    id: variant === 'V0' ? 'hq1' : `hq1-${variant.toLowerCase()}`,
-    engine: 'hq1', variant, name: `JERUNG HQ1 · ${variant} ${titles[variant]}`,
-    operation: descriptions[variant] ?? 'HEVC strict stream copy or H.264 to HEVC encoding with adaptive bitrate.'
-  })),
-  { id: 'hq2', engine: 'hq2', variant: 'V0', name: 'JERUNG HQ2 · Original engine',
-    operation: 'Original timestamp engine. Stream-copies A/V and intentionally changes playback timing.' }
+const root = fileURLToPath(new URL('../', import.meta.url));
+const binaryMethods = [
+  ['matrix_c', 'Matrix C — Advanced MOOV Restructuring', 'Fast-start MOOV with validated internal restructuring and FREE padding.'],
+  ['shift_a', 'Shift A — ×2', 'Scale media clocks and timing tables while keeping exact timestamps.'],
+  ['shift_b', 'Shift B — ×4', 'Scale media clocks and timing tables while keeping exact timestamps.'],
+  ['shift_c', 'Shift C — ×8', 'Scale media clocks and timing tables while keeping exact timestamps.'],
+  ['shift_d', 'Shift D — ×16', 'Scale media clocks and timing tables while keeping exact timestamps.'],
+  ['interleave_a', 'Interleave A — 12 samples/chunk', 'Repack original encoded samples and rebuild chunk offsets.'],
+  ['interleave_b', 'Interleave B — 4 samples/chunk', 'Repack original encoded samples and rebuild chunk offsets.'],
+  ['interleave_c', 'Interleave C — 1 sample/chunk', 'Repack original encoded samples and rebuild chunk offsets.'],
+  ['canonical_b', 'Canonical B — Split Timing Entries', 'Split STTS and CTTS runs into equivalent entries of up to eight samples.']
 ];
 
-async function runCore(engine, input, output) {
-  if (!['hq1', 'hq2'].includes(engine)) throw new Error('Unknown JERUNG engine');
-  const execution = await run(process.execPath, [hqEntry, input, output], {
-    env: { JERUNG_ENCODE_MODE: engine === 'hq1' ? 'hq-hevc' : 'timestamp' }
-  });
-  const result = JSON.parse(execution.stdout);
-  delete result.output;
-  return result;
+export const methods = [
+  { id: 'original', engine: 'original', variant: null, name: 'Original Video (Benchmark)',
+    operation: 'Byte-identical copy for the benchmark.' },
+  { id: 'hq1-v4', engine: 'hq1', variant: 'V4', name: 'JERUNG HQ1 V4 — Full Patch',
+    operation: 'Run HQ1 and apply both container patches with the four-sample AAC tail replacement.' },
+  ...binaryMethods.map(([id, name, operation]) => ({
+    id, engine: 'binary', variant: null, name: `JERUNG ${name}`, operation
+  }))
+];
+
+export function outputExtension(id, sourceExtension) {
+  return id === 'original' || methods.some(method => method.id === id && method.engine === 'binary')
+    ? sourceExtension : '.mp4';
 }
 
 export async function processMedia(method, input, output, workspace, stage, baselines) {
-  if (method.id === 'original') {
+  const selected = methods.find(entry => entry.id === method?.id);
+  if (!selected) throw new Error('Unknown HQ3 processing method');
+  if (selected.id === 'original') {
     stage('Copying the benchmark video');
     await copyFile(input, output);
     return { patch: null };
   }
-  const patchRequested = method.variant !== 'V0';
-  if (patchRequested && (method.engine !== 'hq1' || !variants.slice(1).includes(method.variant))) {
-    throw new Error('KilatFrame variants are available only for HQ1');
+  if (selected.engine === 'binary') {
+    const target = path.join(workspace, selected.id + path.extname(output));
+    const report = path.join(workspace, selected.id + '.json');
+    await run('python3', ['-m', 'hq3.binary_worker', input, selected.id, target, report], {
+      cwd: root, onLine: stage
+    });
+    stage('Reading the binary validation report');
+    const binary = JSON.parse(await readFile(report, 'utf8'));
+    if (!['PASS', 'NO_CHANGE'].includes(binary.status)) {
+      throw Object.assign(new Error(binary.reason ?? 'Binary experiment failed'), { binary });
+    }
+    await rename(target, output);
+    return { binary };
   }
 
-  let core = baselines.get(method.engine);
-  if (!core) {
-    const base = `${workspace}/${method.engine}-base.mp4`;
-    stage(`Running the ${method.engine.toUpperCase()} core`);
-    try {
-      const result = await runCore(method.engine, input, base);
-      core = { base, result };
-    } catch (error) {
-      core = { error };
-    }
-    baselines.set(method.engine, core);
-  }
-  if (core.error) throw core.error;
-  if (patchRequested) {
-    stage(`Applying KilatFrame ${method.variant}`);
-    const patch = await patchKilatFrame(core.base, output, method.variant, { ...await probe(core.base), retainInvalid: true });
-    return { core: core.result, patch };
-  }
-  stage('Copying the original engine output');
-  await copyFile(core.base, output);
-  return { core: core.result, patch: null };
+  const base = path.join(workspace, 'hq1-base.mp4');
+  stage('Running the HQ1 core');
+  const execution = await run(process.execPath, [hqEntry, input, base], {
+    env: { JERUNG_ENCODE_MODE: 'hq-hevc' }
+  });
+  const core = JSON.parse(execution.stdout);
+  delete core.output;
+  baselines.set('hq1', { base });
+  stage('Applying KilatFrame V4');
+  const patch = await patchKilatFrame(base, output, 'V4', { ...await probe(base), retainInvalid: true });
+  return { core, patch };
 }

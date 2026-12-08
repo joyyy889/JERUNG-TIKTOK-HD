@@ -52,7 +52,7 @@ function renderMethods() {
     const card = node('article', null, { class: 'method' });
     const label = node('label');
     const checkbox = node('input', null, { type: 'checkbox' });
-    checkbox.checked = ['original', 'hq1'].includes(method.id);
+    checkbox.checked = method.id === 'original';
     checkbox.addEventListener('change', selection);
     label.append(checkbox, node('span', method.name));
     card.append(label, node('p', method.operation));
@@ -216,8 +216,20 @@ function comparisonTable(a, b) {
     'Decoded average FPS', 'Decoded cadence FPS', 'Video codec', 'Audio codecs', 'Video bitrate', 'Container bitrate', 'Size',
     'Container duration', 'Video duration', 'Declared frames', 'Decoded frames', 'Keyframes', 'Video time base',
     'Audio tracks', 'Transfer', 'Decoder status'];
-  const left = display(a);
-  const right = display(b);
+  return comparisonRows(labels, display(a), display(b));
+}
+
+function binaryComparison(before, after) {
+  const display = file => {
+    const track = file.tracks.find(track => track.type === 'vide');
+    return [track.codedDimensions.join(' × '), track.codec, track.fps, file.movieDuration,
+      track.samples, track.timescale, track.chunks, bytes(file.size)];
+  };
+  return comparisonRows(['Resolution', 'Video sample entry', 'Exact FPS', 'Movie duration',
+    'Video samples', 'Video timescale', 'Video chunks', 'Size'], display(before), display(after));
+}
+
+function comparisonRows(labels, left, right) {
   const table = node('table', null, { class: 'comparison' });
   const header = node('tr');
   for (const value of ['Metric', 'Source', 'Compared']) header.append(node('th', value, { scope: 'col' }));
@@ -323,6 +335,11 @@ function renderRun() {
     const timing = item.processMs !== undefined ? `Engine ${seconds(item.processMs / 1000)} · Total ${seconds(item.elapsedMs / 1000)}` :
       item.elapsedMs !== undefined ? `Elapsed ${seconds(item.elapsedMs / 1000)}` : '';
     view.status.textContent = [item.error, item.stage, timing].filter(Boolean).join(' · ');
+    const binary = item.engine?.binary;
+    if (!view.ready && item.status === 'failed' && binary) {
+      view.media.append(detail('Binary validation diagnostics', dump(binary)));
+      view.ready = true;
+    }
     if (!view.ready && item.status === 'complete') {
       const videoUrl = endpoint(current.id) + '/output/' + item.id;
       if (!current.filesRemoved) {
@@ -330,6 +347,7 @@ function renderRun() {
         actions.append(link('Download video', videoUrl + '?download'));
         view.media.append(clip(videoUrl), actions);
       }
+      if (binary) view.media.append(node('p', `Structural validation: ${binary.structuralValidation}${binary.status === 'NO_CHANGE' ? ' · Already matched the requested layout' : ''}`, { class: 'status' }));
       if (item.validation) view.media.append(node('p', `Playback validation: ${item.validation.status}`, { class: 'status' }));
       const findings = [...(item.comparison?.issues ?? []), ...(item.validation?.warnings ?? [])];
       if (findings.length) {
@@ -341,12 +359,17 @@ function renderRun() {
         view.media.append(node('p', `Decoded cadence ${fps(item.fps.actualCadenceFps)} FPS · Expected ${fps(item.fps.expectedCadenceFps)} FPS`, { class: 'status' }));
       }
       const evidence = node('div');
-      if (item.media) evidence.append(comparisonTable(current.original, item.media));
-      evidence.append(detail('FFprobe metadata and validation diagnostics', dump({
-        engine: item.engine, validation: item.validation, structure: item.structure, comparison: item.comparison, fpsValidation: item.fps, versusV0: item.vsV0, source: current.original, output: item.media
-      })));
+      if (binary) {
+        evidence.append(binaryComparison(binary.original, binary.output),
+          detail('Binary structure and sample integrity', dump(binary)));
+      } else {
+        if (item.media) evidence.append(comparisonTable(current.original, item.media));
+        evidence.append(detail('FFprobe metadata and validation diagnostics', dump({
+          engine: item.engine, validation: item.validation, structure: item.structure, comparison: item.comparison, fpsValidation: item.fps, versusV0: item.vsV0, source: current.original, output: item.media
+        })));
+      }
       view.media.append(detail('Compare source and output', evidence));
-      if (!current.filesRemoved && item.media?.decode) view.media.append(detail('Record a TikTok checkpoint', observationForm(current, item)));
+      if (!current.filesRemoved && (item.media?.decode || binary)) view.media.append(detail('Record a TikTok checkpoint', observationForm(current, item)));
       view.ready = true;
     }
     renderObservations(view.observations, item);
