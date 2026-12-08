@@ -107,6 +107,8 @@ class Reader:
                 require(kind in TOP, f"Unsupported top-level {kind} box", Unsupported)
             elif parent in LAYOUT:
                 require(kind in LAYOUT[parent] | PADDING, f"Unsupported {parent}/{kind} box", Unsupported)
+            elif parent == "reference":
+                require(kind in {"url ", "alis"}, f"Unsupported data reference type {kind!r}", Unsupported)
             elif parent in VISUAL:
                 require(kind in VISUAL_EXT | PADDING, f"Unsupported visual extension {kind}", Unsupported)
             elif parent in AUDIO:
@@ -134,9 +136,12 @@ class Reader:
                 children = self.boxes(lo + prefix, hi, child_context, depth + 1)
                 body = self.data[lo:lo + prefix]
             elif kind == "dref":
-                require(hi - lo >= 8 and unpack("II", self.data, lo) == (0, 1),
-                        "Only one self-contained data reference is supported", Unsupported)
+                require(hi - lo >= 8, "Truncated dref header")
+                flags, count = unpack("II", self.data, lo)
+                require(flags == 0, "Unsupported dref version or flags", Unsupported)
+                require(0 < count <= 65535, "Invalid data reference count")
                 children = self.boxes(lo + 8, hi, "reference", depth + 1)
+                require(len(children) == count, "Data reference count does not match dref entries")
                 body = self.data[lo:lo+8]
             elif kind == "stsd":
                 require(hi - lo >= 8 and unpack("II", self.data, lo) == (0, 1),
@@ -334,8 +339,10 @@ def read_track(node, mdat):
     require(not any(entry.kind == ("smhd" if handler == "vide" else "vmhd") for entry in minf),
             "Conflicting media headers")
     dref = only(only(minf, "dinf").children, "dref")
-    require(len(dref.children) == 1 and dref.children[0].kind == "url " and dref.children[0].body == pack("I", 1),
-            "External or multiple data references", Unsupported)
+    for index, entry in enumerate(dref.children, 1):
+        require(entry.body == pack("I", 1),
+                f"Track {track_id} data reference {index} ({entry.kind.strip()}) is not a supported self-contained reference",
+                Unsupported)
     stbl = only(minf, "stbl").children
     mandatory = ("stsd", "stts", "stsc", "stsz")
     for name in mandatory:
@@ -346,7 +353,9 @@ def read_track(node, mdat):
     for name in ("ctts", "cslg", "stss", "sdtp", "stps"):
         only(stbl, name, optional=True)
     description = only(stbl, "stsd").children[0]
-    require(unpack("H", description.body, 6) == (1,), "Unknown sample data reference")
+    reference_index, = unpack("H", description.body, 6)
+    require(1 <= reference_index <= len(dref.children),
+            f"Track {track_id} sample description points to missing data reference {reference_index}")
     require((description.kind in VISUAL) == (handler == "vide"), "Codec does not match handler")
     if handler == "vide":
         configuration = only(description.children, "avcC" if description.kind.startswith("avc") else "hvcC")

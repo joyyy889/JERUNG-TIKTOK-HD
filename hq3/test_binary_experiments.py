@@ -114,6 +114,18 @@ class MediaTests(TestCase):
         self.assertEqual(report["results"][0]["status"], "UNSUPPORTED")
         self.assertFalse((destination / "01_matrix_c.mov").exists())
 
+    def save_modified_source(self, source, path):
+        if source.moov.start < source.mdat.start:
+            delta = len(source.moov.encoded()) - source.moov.size
+            for media in source.tracks:
+                set_offsets(media, [offset + delta for offset, _, _, _ in media.chunks])
+        with path.open("xb") as file:
+            for box in source.top:
+                if box is source.moov:
+                    file.write(box.encoded())
+                else:
+                    file.write(source.data[box.start:box.start + box.size])
+
     def source_with_aperture(self, path, *, malformed=False):
         with MediaFile(self.source) as source:
             video = next(track for track in source.tracks if track.handler == "vide")
@@ -127,17 +139,23 @@ class MediaTests(TestCase):
             ])
             track.children[:] = [box for box in track.children if box.kind != "tapt"]
             track.children.append(aperture)
-            if source.moov.start < source.mdat.start:
-                delta = len(source.moov.encoded()) - source.moov.size
-                for media in source.tracks:
-                    set_offsets(media, [offset + delta for offset, _, _, _ in media.chunks])
-            with path.open("xb") as file:
-                for box in source.top:
-                    if box is source.moov:
-                        file.write(box.encoded())
-                    else:
-                        file.write(source.data[box.start:box.start + box.size])
+            self.save_modified_source(source, path)
         return aperture.encoded()
+
+    def source_with_references(self, path, references, sample_reference, *, count=None):
+        with MediaFile(self.source) as source:
+            video = next(track for track in source.tracks if track.handler == "vide")
+            track = next(box for box in source.moov.children if box.kind == "trak"
+                         and video.boxes["mdhd"].start in range(box.start, box.start + box.size))
+            dref = track
+            for kind in ("mdia", "minf", "dinf", "dref"):
+                dref = next(box for box in dref.children if box.kind == kind)
+            dref.children = references
+            dref.body = pack("II", 0, len(references) if count is None else count)
+            body = video.description.body
+            video.description.body = body[:6] + pack("H", sample_reference) + body[8:]
+            self.save_modified_source(source, path)
+        return dref.encoded()
 
     def test_all_nine_methods_preserve_quicktime_track_aperture(self):
         input_file = self.work / "aperture.mov"
@@ -159,3 +177,34 @@ class MediaTests(TestCase):
         self.source_with_aperture(input_file, malformed=True)
         with self.assertRaisesRegex(Invalid, "Invalid clef aperture dimensions"), MediaFile(input_file):
             self.fail("Malformed tapt unexpectedly accepted")
+
+    def test_local_quicktime_alias_and_multiple_local_references(self):
+        for kinds in [("alis",), ("url ", "alis")]:
+            with self.subTest(kinds=kinds):
+                input_file = self.work / f"local-{len(kinds)}.mov"
+                target = self.work / f"results-{len(kinds)}"
+                dref = self.source_with_references(input_file, [
+                    Box(kind, body=pack("I", 1)) for kind in kinds
+                ], len(kinds))
+                with patch.object(hq3_experiment, "decode_plan", return_value=(None, "decoder disabled in unit test")):
+                    self.assertEqual(hq3_experiment.run(input_file, list(hq3_experiment.METHODS), 8, target), 0)
+                report = json.loads((target / "analysis_report.json").read_text())
+                self.assertEqual(len(report["results"]), 9)
+                for result in report["results"]:
+                    self.assertEqual(result["structuralValidation"], "PASS")
+                    self.assertIn(dref, (target / result["file"]).read_bytes())
+
+    def test_external_and_inconsistent_references_remain_rejected(self):
+        local = Box("alis", body=pack("I", 1))
+        external = Box("url ", body=pack("I", 0) + b"separate.mov\0")
+        for i, (entries, index, count, error, message) in enumerate([
+            ([external], 1, None, Unsupported, "not a supported self-contained reference"),
+            ([local, external], 1, None, Unsupported, "not a supported self-contained reference"),
+            ([local], 2, None, Invalid, "missing data reference 2"),
+            ([local], 1, 2, Invalid, "count does not match"),
+        ]):
+            with self.subTest(case=i):
+                input_file = self.work / f"invalid-reference-{i}.mov"
+                self.source_with_references(input_file, entries, index, count=count)
+                with self.assertRaisesRegex(error, message), MediaFile(input_file):
+                    self.fail("Invalid sample data reference unexpectedly accepted")
