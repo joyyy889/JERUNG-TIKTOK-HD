@@ -155,3 +155,78 @@ body:not(.admin-page) .audit-upload,body:not(.admin-page) .audit-meta div{backgr
 @keyframes bf-tt-two{0%,23%,100%{transform:scaleX(1)}33%{transform:scaleX(.12)}43%{transform:scaleX(.9)}57%{transform:scaleX(.25)}72%{transform:scaleX(1)}}
 @media(prefers-reduced-motion:reduce){.bf-ws-one,.bf-ws-two,.bf-tt-one,.bf-tt-two{animation:none!important}}
 .audit-package-switch{display:flex;gap:6px;margin:10px 0;flex-wrap:wrap}.audit-package-switch button{flex:1;min-width:75px}.audit-package-switch .active{border-color:#38bdf8;color:#38bdf8;background:#123449}.audit-rating{display:flex;justify-content:center;gap:5px;margin:12px 0}.audit-rating button{font-size:26px;padding:6px 10px;color:#8294a5}.audit-rating button.selected,.audit-review-card .stars{color:#facc15}.audit-review-card{margin-top:10px}.audit-review-card p{white-space:pre-wrap;overflow-wrap:anywhere}#auditReviewText{width:100%;box-sizing:border-box;background:#0b1925;color:inherit;border:1px solid #365367;border-radius:10px;padding:12px;resize:vertical;font:inherit}
+
+/* WhatsApp HD packages and verified reviews */
+.ws-package-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(8px, 2vw, 16px);
+}
+.ws-package-grid .membership-card {
+  gap: 8px;
+  padding: clamp(10px, 3vw, 22px);
+  overflow-wrap: anywhere;
+}
+.ws-package-grid h3 { margin: 0; }
+.ws-package-grid .feature-list { margin: 0 0 4px; }
+.ws-package-grid .feature-list li {
+  padding: 3px 0;
+  line-height: 1.45;
+}
+.ws-package-grid .price {
+  color: var(--accent);
+  font-size: clamp(25px, 7vw, 34px);
+}
+.ws-package-grid .ws-lifetime,
+.ws-trial { grid-column: 1 / -1; }
+.ws-trial {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ws-trial small { display: block; }
+.ws-guide-limits { margin: 12px 0 0; }
+.ws-best-value {
+  align-self: flex-start;
+  color: #facc15;
+  font-size: 12px;
+  font-weight: 800;
+}
+.ws-package-grid .ws-lifetime {
+  border: 2px solid #facc15;
+  box-shadow: 0 0 16px #facc1540;
+}
+@property --ws-lifetime-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@supports (mask-composite: exclude) {
+  .ws-package-grid .ws-lifetime { border-color: transparent; }
+  .ws-lifetime::before {
+    content: "";
+    position: absolute;
+    inset: -2px;
+    border-radius: inherit;
+    pointer-events: none;
+    padding: 2px;
+    background: conic-gradient(from var(--ws-lifetime-angle), #806018, #facc15, #fff6bb, #facc15, #806018);
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+    animation: ws-lifetime-neon 6s linear infinite;
+  }
+}
+@keyframes ws-lifetime-neon {
+  to { --ws-lifetime-angle: 360deg; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ws-lifetime::before { animation: none; }
+}
+.ws-review-card { overflow-wrap: anywhere; }
+.ws-review-card p { white-space: pre-wrap; }
+.ws-review-trial { color: #94a3b8; }
+.ws-review-weekly { color: #60a5fa; }
+.ws-review-monthly { color: #c084fc; }
+.ws-review-lifetime { color: #facc15; }
