@@ -83,6 +83,10 @@ test('Vague Nova preserves video and shares added AAC packet offsets', { skip: !
     assert.equal(result.binary.videoPreserved, true);
     assert.equal(result.binary.sharedAudio, true);
     assert.equal(result.binary.audioTracks, 3);
+    assert.equal(result.binary.formulaVersion, 2);
+    assert.equal(result.binary.silenceTailSamples, 18);
+    assert.ok(result.binary.hiddenAudioBytes > 0);
+    assert.ok(result.binary.originalAudioSamples > 0);
   } finally {
     await rm(workspace, { recursive: true, force: true });
   }
