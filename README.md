@@ -1,6 +1,6 @@
 # JERUNG HQ3 R&D Lab
 
-The HQ3 workbench offers twelve methods: the Original Video benchmark, JERUNG HQ1 V4, the nine binary experiments listed below, and the opt-in Vague Nova experiment. Only Original Video is selected by default. Each selected method starts from the same original upload.
+The HQ3 workbench offers twelve methods: the Original Video benchmark, JERUNG HQ1 V5, the nine binary experiments listed below, and the opt-in Vague Nova experiment. Only Original Video is selected by default. Each selected method starts from the same original upload.
 
 ## Codespaces
 
@@ -24,7 +24,7 @@ Use a new ZIP path. The archive includes the output media, a summary, source ana
 ## Engine routing and validation
 
 - **Original Video** keeps a compatible MP4 byte-identical. A compatible MOV is exported as a lossless MP4 benchmark, with the stored source left unchanged.
-- **JERUNG HQ1 V4** runs the existing HQ1 core, then applies the existing V4 patch to its result. V4 creates a hidden MOOV, adds the 68-byte secondary MDAT and replaces the last four AAC samples. It requires one AAC-LC mono or stereo track with at least four samples. The workbench retains HQ1 files for inspection if playback validation fails.
+- **JERUNG HQ1 V5** runs HQ1 with source video timescale preservation, then repacks encoded samples by decode timeline. V5 writes a headerless relative MOOV shadow with 20 trailing zero bytes, one empty FREE box, and a 68-byte secondary MDAT containing four decoder-compatible 15-byte AAC replacement samples. It preserves baseline STTS/CTTS/ELST rather than guessing new timestamps, requires one mono/stereo AAC-LC track, and verifies actual and relative sample offsets. Interleaving is a heuristic and TikTok upload success is not established. V4 remains in the legacy engine code, but is no longer an executable HQ3 registry choice. Test with `HQ3_V5_TEST_VIDEO=/path/to/input.mov npm test`.
 - **Binary experiments** call the same Python implementation as the standalone runner. Their structural and sample-integrity checks run in Python. An invalid binary artifact is excluded from downloads. If no independent decoder is present, playback remains pending. Every exported result is a validated MP4. The binary methods normalize compatible MOV container metadata, including file brands, local references, QuickTime URL or alias data handlers, and QuickTime AAC wrappers, and verify samples and timing before patching. Unsupported conversion produces a failure report without a video. Archived MOV results require a rerun to generate downloadable MP4s.
 
 The source preview, HQ1, and optional post-upload checkpoint analysis continue to use the workbench media tools. HQ2 and the other HQ1 variants are no longer executable from the HQ3 registry; existing history remains available.
