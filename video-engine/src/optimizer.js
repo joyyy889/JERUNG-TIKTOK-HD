@@ -318,11 +318,14 @@ async function optimizeHevc(input, output, before, { onGenerated, fpsTolerance }
   if ((streamCopy && before.streams.filter(s => s.codec_type === 'video').length !== 1) || source.disposition?.attached_pic) {
     throw new Error('Strict HEVC copy requires exactly one video track');
   }
-  const timescale = streamCopy ? null : await integerCfr(input, source);
+  const preserveClock = process.env.JERUNG_PRESERVE_VIDEO_CLOCK === '1';
+  const originalClock = /^1\/(\d+)$/.exec(source.time_base ?? '');
+  const requestedClock = preserveClock && originalClock ? Number(originalClock[1]) : null;
+  const timescale = streamCopy ? null : requestedClock ?? await integerCfr(input, source);
   const settings = streamCopy ? null : {
     bitrate: chooseHevcBitrate(source), gopFrames: 30, bFrames: 0, videoTrackTimescale: timescale
   };
-  const videoArgs = streamCopy ? ['-c:v', 'copy'] : [
+  const videoArgs = streamCopy ? ['-c:v', 'copy', ...(requestedClock ? ['-video_track_timescale', String(requestedClock)] : [])] : [
     '-c:v', 'libx265', '-preset', 'medium',
     '-b:v', String(settings.bitrate), '-pix_fmt', source.pix_fmt,
     '-fps_mode', 'passthrough',
