@@ -150,7 +150,7 @@ async function packetHashes(file) {
 
 async function frameHashes(file, strict = false) {
   const { stdout } = await run(FFMPEG, [
-    '-v', 'error', ...(strict ? ['-xerror'] : []), '-i', file, '-map', '0:v:0', '-f', 'framemd5', '-'
+    '-v', 'error', ...(strict ? ['-xerror'] : []), '-i', file, '-map', '0:v:0', ...(strict ? ['-fps_mode', 'passthrough'] : []), '-f', 'framemd5', '-'
   ], { timeoutMs: TIMEOUT_MS, maxOutput: 64 * 1024 * 1024 });
   return stdout.split(/\r?\n/)
     .filter(line => line && !line.startsWith('#'))
@@ -236,6 +236,28 @@ export function chooseHevcBitrate(video) {
   return Math.round(Math.max(100_000, pixelsPerSecond * 0.08, Math.min(pixelsPerSecond * 0.4, estimate)));
 }
 
+const V4_BITRATE_RATIO = 18454216 / 32197886;
+
+function chooseV4Encoding(source, target) {
+  const sourceBitrate = Number(source.bit_rate);
+  const pixelRatio = target ? target.width * target.height / (source.width * source.height) : 1;
+  const fps = parseRate(source.r_frame_rate) || parseRate(source.avg_frame_rate) || 30;
+  return {
+    bitrate: Number.isFinite(sourceBitrate) && sourceBitrate > 0
+      ? Math.max(100_000, Math.round(sourceBitrate * V4_BITRATE_RATIO * pixelRatio))
+      : chooseHevcBitrate({ ...source, ...target }),
+    gopFrames: Math.max(1, Math.round(fps * 0.5)),
+    bFrames: 0
+  };
+}
+
+async function finalizeV4(original, core, output, sourceInfo, coreInfo, options) {
+  const patch = await patchKilatFrame(core, output, 'V4', { audio: audioStreams(coreInfo), native: options.native });
+  const final = await probe(output);
+  const integrity = await verifyFinalV4(original, core, output, sourceInfo, coreInfo, final, options);
+  return { patch, final, integrity };
+}
+
 async function trackPackets(file, index) {
   const { stdout, stderr } = await run(FFPROBE, [
     '-v', 'error', '-select_streams', String(index), '-show_packets', '-show_data_hash', 'sha256',
@@ -317,18 +339,13 @@ async function optimizeHevc(input, output, before, referenceMode = false) {
   if ((streamCopy && before.streams.filter(s => s.codec_type === 'video').length !== 1) || source.disposition?.attached_pic) {
     throw new Error('Strict HEVC copy requires exactly one video track');
   }
-  const nominal = parseRate(source.r_frame_rate);
-  const average = parseRate(source.avg_frame_rate);
   const exactCfr = streamCopy ? null : await integerCfr(input, source);
   const sourceClock = /^1\/\d+$/.test(source.time_base || '') ? Number(source.time_base.split('/')[1]) : null;
   const timescale = streamCopy ? null : (exactCfr || (referenceMode ? sourceClock : null));
-  const sourceRate = Number(source.bit_rate);
-  const referenceBitrate = Number.isFinite(sourceRate) && sourceRate > 0 ? Math.max(100000,Math.round(sourceRate * (18454216 / 32197886))) : chooseHevcBitrate(source);
   const settings = streamCopy ? null : {
-    bitrate: referenceMode ? referenceBitrate : chooseHevcBitrate(source),
-    gopFrames: referenceMode ? Math.max(1,Math.round((nominal || average || 30)*0.5)) : 30,
-    bFrames: 0, videoTrackTimescale: timescale,
-    ...(referenceMode ? { referenceBitrateRatio: 18454216 / 32197886, cfrNormalization: false, exactCfr: Boolean(exactCfr), timingMode: 'timestamp-passthrough' } : {})
+    ...(referenceMode ? chooseV4Encoding(source) : { bitrate: chooseHevcBitrate(source), gopFrames: 30, bFrames: 0 }),
+    videoTrackTimescale: timescale,
+    ...(referenceMode ? { referenceBitrateRatio: V4_BITRATE_RATIO, cfrNormalization: false, exactCfr: Boolean(exactCfr), timingMode: 'timestamp-passthrough' } : {})
   };
   const videoArgs = streamCopy ? ['-c:v', 'copy'] : [
     '-c:v', 'libx265', '-preset', 'medium',
@@ -384,8 +401,12 @@ async function optimizeHevc(input, output, before, referenceMode = false) {
 
 export async function optimizeVideo(input, output, { method = 'jerung', resolution, kilatframe = 'V0' } = {}) {
   if (!['jerung', 'hdr', 'resize'].includes(method)) throw new Error(`Unknown processing method: ${method}`);
-  if (!variants.includes(kilatframe) || (kilatframe !== 'V0' && (method !== 'jerung' || ENCODE_MODE !== 'hq-hevc'))) {
-    throw new Error('KilatFrame requires the HQ HEVC method and a variant from V0 to V4');
+  if (!variants.includes(kilatframe)) throw new Error('Choose a KilatFrame variant from V0 to V4');
+  if (method === 'jerung' && kilatframe !== 'V0' && ENCODE_MODE !== 'hq-hevc') {
+    throw new Error('KilatFrame requires the HQ HEVC profile');
+  }
+  if (method !== 'jerung' && !['V0', 'V4'].includes(kilatframe)) {
+    throw new Error('HDR and Upscale always use KilatFrame V4');
   }
   const inputPath = path.resolve(input);
   const outputPath = path.resolve(output);
@@ -407,23 +428,40 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
     if (method === 'hdr' || method === 'resize') {
       const source = primaryVideo(before);
       const target = method === 'resize' ? resizeDimensions(source, resolution) : undefined;
-      const bitrate = chooseHevcBitrate({ ...source, ...target });
+      const [audio, ...extraAudio] = audioStreams(before);
+      if (!audio || extraAudio.length) {
+        throw new Error('HDR and Upscale V4 require exactly one audio track');
+      }
+      const settings = chooseV4Encoding(source, target);
+      const { bitrate, gopFrames } = settings;
       const { args, mode = 'resize', encoder, pixelFormat } = target
-        ? buildResizeEncoding(source, target, bitrate, process.env.JERUNG_RESIZE_ENCODER)
-        : buildHdrEncoding(source, bitrate, process.env.JERUNG_HDR_ENCODER);
+        ? buildResizeEncoding(source, target, bitrate, process.env.JERUNG_RESIZE_ENCODER, gopFrames)
+        : buildHdrEncoding(source, bitrate, process.env.JERUNG_HDR_ENCODER, gopFrames);
+      const copyAudio = audio.codec_name === 'aac' && audio.profile === 'LC' &&
+        Number(audio.sample_rate) === 48000 && audio.channels === 2 && audio.channel_layout === 'stereo';
+      const audioArgs = copyAudio ? ['-c:a', 'copy'] :
+        ['-c:a', 'aac', '-profile:a', 'aac_low', '-ar', '48000', '-ac', '2', '-b:a', '192k'];
+      const clock = /^1\/\d+$/.test(source.time_base) ? source.time_base.split('/')[1] : '90000';
       await run(FFMPEG, [
-        '-hide_banner', '-y', '-noautorotate', '-i', inputPath,
-        '-map', '0:v:0', '-map', '0:a?', '-map_metadata', '0', '-map_chapters', '0',
-        ...args, tempPath
+        '-hide_banner', '-y', '-xerror', '-copyts', '-noautorotate', '-i', inputPath,
+        '-map', '0:v:0', '-map', '0:a:0', '-map_metadata', '0', '-map_chapters', '-1',
+        ...args, ...audioArgs, '-enc_time_base:v', `1/${clock}`, '-video_track_timescale', clock,
+        '-force_key_frames', 'expr:gte(t,prev_forced_t+0.5)+isnan(prev_forced_t)',
+        '-movie_timescale', '1000', tempPath
       ]);
-      const after = await probe(tempPath);
-      const properties = validatePreservedProperties(before, after, target);
-      if (target) validateResizeOutput(source, primaryVideo(after), pixelFormat);
-      else validateHdrOutput(primaryVideo(after));
-      if (audioStreams(before).length !== audioStreams(after).length) throw new Error('Audio stream count changed');
-      const outputBytes = (await stat(tempPath)).size;
-      await rename(tempPath, outputPath);
-      return { success: true, mode, encoder, bitrate, output: outputPath, outputBytes, properties };
+      const core = await probe(tempPath);
+      const publishPath = path.join(tempDir, 'kilatframe.mp4');
+      const { patch, integrity, final } = await finalizeV4(inputPath, tempPath, publishPath, before, core,
+        { transformed: true, audioTranscoded: !copyAudio });
+      const properties = validatePreservedProperties(before, final, target);
+      const video = primaryVideo(final);
+      if (video.has_b_frames !== 0) throw new Error('V4 transformed output contains B-frames');
+      if (target) validateResizeOutput(source, video, pixelFormat);
+      else validateHdrOutput(video);
+      const outputBytes = (await stat(publishPath)).size;
+      await rename(publishPath, outputPath);
+      return { success: true, mode, encoder, bitrate, settings, audioMode: copyAudio ? 'copy' : 'aac-lc',
+        output: outputPath, outputBytes, properties, patch, integrity };
     }
 
     if (ENCODE_MODE === 'hq-hevc') {
@@ -434,16 +472,19 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
       const publishPath = kilatframe === 'V0' ? tempPath : path.join(tempDir, 'kilatframe.mp4');
       const patchInput = native ? inputPath : tempPath;
       const patchBefore = native ? before : await probe(tempPath);
-      const patch = kilatframe === 'V0' ? undefined :
-        await patchKilatFrame(patchInput, publishPath, kilatframe, { audio: audioStreams(patchBefore), native });
-      const outputBytes = (await stat(publishPath)).size;
+      let patch;
       let comparison;
       if (referenceMode) {
-        const final = await probe(publishPath);
-        result.properties=validatePreservedProperties(before,final);
-        result.integrity=await verifyFinalV4(inputPath,patchInput,publishPath,before,patchBefore,final,native);
-        comparison = await referenceComparison(inputPath,publishPath,before,final,inputStat.size,outputBytes);
+        const finalized = await finalizeV4(inputPath, patchInput, publishPath, before, patchBefore, { native });
+        patch = finalized.patch;
+        result.properties = validatePreservedProperties(before, finalized.final);
+        result.integrity = finalized.integrity;
+        comparison = await referenceComparison(inputPath, publishPath, before, finalized.final,
+          inputStat.size, (await stat(publishPath)).size);
+      } else if (kilatframe !== 'V0') {
+        patch = await patchKilatFrame(patchInput, publishPath, kilatframe, { audio: audioStreams(patchBefore) });
       }
+      const outputBytes = (await stat(publishPath)).size;
       await rename(publishPath, outputPath);
       return { success: true, output: outputPath, inputBytes: inputStat.size, outputBytes, ...result, patch,
         ...(comparison ? { comparison } : {}) };
@@ -582,7 +623,7 @@ function verifyVideoTimeline(a,b,tolerance,copy){
     }
   }
 }
-async function verifyFinalV4(original,core,output,sourceInfo,coreInfo,finalInfo,native){
+async function verifyFinalV4(original,core,output,sourceInfo,coreInfo,finalInfo,{native, transformed, audioTranscoded}){
   const s=primaryVideo(sourceInfo),c=primaryVideo(coreInfo),v=primaryVideo(finalInfo);
   const originalAudio=audioStreams(sourceInfo),coreAudio=audioStreams(coreInfo),finalAudio=audioStreams(finalInfo);
   if(originalAudio.length!==1||coreAudio.length!==1||finalAudio.length!==1)throw new Error('V4 requires exactly one audio track');
@@ -599,7 +640,16 @@ async function verifyFinalV4(original,core,output,sourceInfo,coreInfo,finalInfo,
   const [vp0,vp1,va0,va1]=await Promise.all([trackPackets(core,c.index),trackPackets(output,v.index),
     trackPackets(core,coreAudio[0].index),trackPackets(output,finalAudio[0].index)]);
   verifyVideoTimeline(vp0,vp1,0.0011,true);
-  if(!native)verifyVideoTimeline(await trackPackets(original,s.index),vp1,0.0011,false);
+  if (transformed) {
+    const outputPts = sortedPresentation(vp1);
+    if (outputPts.some((pts, i) => i > 0 && pts === outputPts[i - 1])) {
+      throw new Error('V4 transformed output contains duplicate presentation timestamps');
+    }
+  }
+  if (!native) {
+    const sourcePackets = await trackPackets(original, s.index);
+    verifyVideoTimeline(sourcePackets, vp1, transformed ? 0.0000021 : 0.0011, false);
+  }
   const a=coreAudio[0],b=finalAudio[0];
   for(const field of ['codec_name','profile','sample_rate','channels','channel_layout','time_base']){
     if(a[field]!==b[field])throw new Error('V4 audio configuration changed: '+field);
@@ -614,12 +664,23 @@ async function verifyFinalV4(original,core,output,sourceInfo,coreInfo,finalInfo,
     }
   }
   const deltaStart=(x,y)=>Number(x.start_time||0)-Number(y.start_time||0);
-  if(Math.abs(deltaStart(b,v)-deltaStart(originalAudio[0],s))>0.0021)
+  const syncTolerance = audioTranscoded ? 1024 / 48000 + 0.0021 : 0.0021;
+  if(Math.abs(deltaStart(b,v)-deltaStart(originalAudio[0],s))>syncTolerance)
     throw new Error('V4 A/V presentation start sync changed');
+  if (transformed) {
+    const end = stream => Number(stream.start_time ?? 0) + Number(stream.duration);
+    const drift = (end(b) - end(v)) - (end(originalAudio[0]) - end(s));
+    if (!Number.isFinite(drift) || Math.abs(drift) > syncTolerance) {
+      throw new Error('V4 A/V presentation end sync changed');
+    }
+  }
   // Validate the actual published file, not just the temporary mux.
   await run(FFMPEG,['-v','error','-xerror','-i',output,'-map','0:v:0','-map','0:a:0','-f','null','-']);
   const [framesA,framesB]=await Promise.all([frameHashes(core,true),frameHashes(output,true)]);
-  if(!framesA.length||!sameList(framesA,framesB))throw new Error('V4 final decoded video differs from core');
+  if (!framesA.length || !sameList(framesA, framesB)) throw new Error('V4 final decoded video differs from core');
+  if (transformed && framesB.length !== vp1.length) {
+    throw new Error(`V4 decoded ${framesB.length} frames from ${vp1.length} video samples`);
+  }
   return {videoPacketHashesMatch:true,decodedFrameHashesMatch:true,videoConfigMatch:true,
     audioTimingMatch:true,videoFrameCount:framesB.length,audioPacketCount:va1.length,
     videoComparedAgainst:native?'original':'encoded-core',audioTailChangedIntentionally:4,

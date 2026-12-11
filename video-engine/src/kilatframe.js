@@ -293,10 +293,9 @@ export async function patchKilatFrame(input, output, variant, { audio = [], nati
 }
 
 
-// V4 reference reconstruction from two paired KilatFrame captures. The 15-byte
-// AAC-LC access unit was decoded independently as 48 kHz stereo digital silence.
-// Do not reuse for other audio configurations.
-const referenceSilence = Buffer.from('a09800400128006400000350000038', 'hex');
+// Keep the reference's 15-byte sample size with a stereo channel-pair element.
+// The captured frame's program config can change the decoder's channel layout.
+const referenceSilence = silenceSample(2);
 
 function mediaClock(node) {
   const b = node.body;

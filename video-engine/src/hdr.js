@@ -5,7 +5,7 @@ function known(value, fallback) {
   return value && value !== 'unknown' && value !== 'unspecified' ? value : fallback;
 }
 
-export function buildHdrEncoding(video, bitrate, encoder = 'hevc_nvenc') {
+export function buildHdrEncoding(video, bitrate, encoder = 'hevc_nvenc', gopFrames = 30) {
   if (video.side_data_list?.some(({ side_data_type }) => /dovi|dolby vision|2094|hdr10\+/i.test(side_data_type))) {
     throw new Error('HDR Method requires an SDR, HDR10 or HLG source without dynamic HDR metadata');
   }
@@ -25,8 +25,8 @@ export function buildHdrEncoding(video, bitrate, encoder = 'hevc_nvenc') {
   ].join(',');
 
   const encoderArgs = {
-    hevc_nvenc: ['-preset', 'p5', '-rc', 'vbr', '-g', '30', '-bf', '0', '-no-scenecut', '1', '-pix_fmt', 'p010le'],
-    libx265: ['-preset', 'medium', '-x265-params', 'keyint=30:min-keyint=30:scenecut=0:bframes=0:open-gop=0:hdr10=1']
+    hevc_nvenc: ['-preset', 'p5', '-rc', 'vbr', '-g', String(gopFrames), '-bf', '0', '-no-scenecut', '1', '-pix_fmt', 'p010le'],
+    libx265: ['-preset', 'medium', '-x265-params', `keyint=${gopFrames}:min-keyint=${gopFrames}:scenecut=0:bframes=0:open-gop=0:hdr10=1`]
   };
   if (!Object.hasOwn(encoderArgs, encoder)) throw new Error('Unsupported HDR encoder');
 
@@ -38,7 +38,7 @@ export function buildHdrEncoding(video, bitrate, encoder = 'hevc_nvenc') {
       '-b:v', String(bitrate), ...encoderArgs[encoder],
       '-color_primaries', 'bt2020', '-color_trc', PQ,
       '-colorspace', 'bt2020nc', '-color_range', 'tv',
-      '-fps_mode', 'passthrough', '-c:a', 'copy',
+      '-fps_mode', 'passthrough',
       '-tag:v', 'hvc1', '-movflags', '+faststart'
     ]
   };

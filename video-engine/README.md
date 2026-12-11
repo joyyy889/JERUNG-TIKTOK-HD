@@ -13,7 +13,7 @@ npm run optimize -- input.mov output.mp4 --method hdr
 
 - SDR is converted in linear light to BT.2020 PQ with SDR reference white mapped to approximately 203 nits. Untagged SDR defaults to limited-range BT.709.
 - PQ and HLG use the Smart HDR profile, with a 10% linear-light lift as the initial tuning. HLG uses a 1,000-nit nominal display reference. Dolby Vision and HDR10+ are outside this profile.
-- Output is HEVC Main 10, BT.2020 PQ, standard MP4 with `hvc1` and faststart, with a 30-frame GOP target, zero B-frames, adaptive bitrate and audio stream copy. The engine validates codec, profile, color signaling, resolution, frame rate, duration and audio stream count before publishing the file.
+- Output is HEVC Main 10, BT.2020 PQ, standard MP4 with `hvc1` and faststart, with shared V4 finalization.
 - The worker needs FFmpeg built with `zscale`/libzimg and `hevc_nvenc`, and a supported NVIDIA GPU and driver. Color filtering uses the worker CPU and HEVC encoding uses NVENC. For local testing, set `JERUNG_HDR_ENCODER=libx265` explicitly.
 
 Cloud worker provisioning and frontend job dispatch are handled by the application.
@@ -36,9 +36,25 @@ npm run optimize -- input.mov output.mp4 --method resize --resolution 2k
 The preset fits the source display aspect ratio inside the selected bounds, with
 even dimensions and square pixels. The worker upscales or downscales with FFmpeg
 Lanczos scaling on the CPU, then encodes with NVIDIA NVENC. Output is HEVC MP4
-with `hvc1`, faststart, adaptive bitrate, a 30-frame GOP target, zero B-frames
-and audio stream copy. PQ and HLG retain their color signaling in Main 10.
+with `hvc1`, faststart and shared V4 finalization. PQ and HLG retain their color signaling in Main 10.
 Use `JERUNG_RESIZE_ENCODER=libx265` for local testing.
+
+## Shared V4 finalization
+
+HDR and resize encode once with the HQ1 V4 adaptive bitrate, a half-second GOP
+target and zero B-frames. Resize scales the source-based bitrate estimate by
+the target-to-source pixel ratio. The video encoder follows source
+presentation timestamps, including variable frame timing.
+
+V4 requires exactly one audio track and more than four encoded audio packets.
+The transform copies compatible 48 kHz stereo AAC-LC or converts the audio
+to that format during the video encode. The output contains the video and
+audio tracks. Chapter tracks are omitted.
+
+After encoding, the V4 binary patch repacks the MP4 and replaces four AAC
+tail packets with silence. Before publishing, the engine validates sample
+bytes and timing tables, checks the presentation timeline and frame count,
+compares A/V sync at both ends, and decodes the final file with FFmpeg.
 
 ## Processing modes
 
@@ -120,7 +136,7 @@ npm --prefix video-engine run optimize -- input.mp4 hq1-v4.mp4 --kilatframe V4
 npm --prefix video-engine test
 ```
 
-An explicit `--kilatframe V1` through `V4` enables the experimental patch after the HQ1 core succeeds. V0 is the default. The HDR and resize modes retain their original entry points. Patch variants are available only with the HQ HEVC profile.
+An explicit `--kilatframe V1` through `V4` enables the experimental patch after the HQ1 core succeeds. V0 is the default. HDR and resize always use V4. V1 through V3 are available with the HQ HEVC profile.
 
 - H.264 uses the existing adaptive HEVC bitrate, a closed GOP of up to 30 frames and zero B-frames. When packet timestamps establish integer CFR, the MP4 track timescale is set to that FPS. Other input timing uses the existing muxer selection.
 - HEVC uses strict stream copy. The engine verifies per-track packet bytes and timestamps, codec configuration, signaled color and Dolby Vision information, and decoded video frames. FFmpeg is explicitly instructed to write Dolby Vision configuration when present. Unsupported or changed input is rejected. This path supports one video track and rejects dual-layer layouts with multiple video tracks.
@@ -136,7 +152,7 @@ An explicit `--kilatframe V1` through `V4` enables the experimental patch after 
 
 V1–V3 retain the legacy patch layout. V4 uses the two paired 60 FPS KilatFrame references: H.264 -> HEVC targets 57.315% of reported source bitrate (an experimental estimate, not a guaranteed bitrate), a half-second closed GOP, zero B-frames, and timestamp passthrough (no forced CFR); use the FPS clock only for verified exact integer CFR, otherwise retain the source clock. V4 HEVC uses native binary remux directly from the original input, preserving the original media clock, video sample description and payload. Supported QuickTime AAC entries are normalized to ISO MP4 without audio re-encoding. Unsupported layouts fail closed. Movie timescale is 1000. Source color signaling and display orientation are preserved deliberately; the observed H.264 physical rotation and color conversion are not reproduced by relabeling metadata.
 
-V4 merges the two tracks by exact rational decode time, preserving each track's sample order. It requires a single HEVC video and a single 48 kHz stereo AAC-LC audio track, with more than four packets. Four final AAC packets are replaced by the reference 15-byte digital-silence packet, and the sample table retains the core's sample count and timing. The second MDAT is 68 bytes. The first FREE contains the MOOV child-box bytes with offsets relative to the primary MDAT payload plus 20 zero bytes; a second empty FREE precedes the primary MDAT. Active offsets are absolute. The engine validates media bounds, sample bytes, timing tables and decoder success before publishing. It rejects unsupported sample tables rather than corrupting the output.
+V4 merges the two tracks by exact rational decode time, preserving each track's sample order. It requires a single HEVC video and a single 48 kHz stereo AAC-LC audio track, with more than four packets. Four final AAC packets are replaced by a 15-byte stereo AAC-LC digital-silence packet, and the sample table retains the core's sample count and timing. The second MDAT is 68 bytes. The first FREE contains the MOOV child-box bytes with offsets relative to the primary MDAT payload plus 20 zero bytes; a second empty FREE precedes the primary MDAT. Active offsets are absolute. The engine validates media bounds, sample bytes, timing tables and decoder success before publishing. It rejects unsupported sample tables rather than corrupting the output.
 
 The CLI JSON now includes comparison.fields with original value, processed value, signed delta, percentage change and status for every reported metric. Percent change = 100 * (processed - original) / original; zero/unknown denominators are null. The report includes increased, decreased and changed fields, original and final box layouts, and local decode status. It does not claim TikTok-side verification.
 
