@@ -25,7 +25,9 @@ export const methods = [
     operation: 'Run HQ1 and apply both container patches with the four-sample AAC tail replacement.' },
   ...binaryMethods.map(([id, name, operation]) => ({
     id, engine: 'binary', variant: null, name: `JERUNG ${name}`, operation
-  }))
+  })),
+  { id: 'vague-nova', engine: 'vague_nova', variant: null, name: 'JERUNG Vague Nova — Experimental',
+    operation: 'Preserve video packets; encode padded AAC once, share two audio track references, and rebuild MP4 sample tables.' }
 ];
 
 const mp4Brand = /^(?:isom|iso[2-9]|mp4[12]|avc1|hvc1|hev1|dby1|dvh1|M4V )$/;
@@ -41,6 +43,15 @@ export async function validateMp4Container(file) {
 export async function processMedia(method, input, output, workspace, stage, baselines) {
   const selected = methods.find(entry => entry.id === method?.id);
   if (!selected) throw new Error('Unknown HQ3 processing method');
+  if (selected.engine === 'vague_nova') {
+    stage('Encoding shared AAC and rebuilding MP4 sample tables');
+    const execution = await run('python3', ['-m', 'hq3.vague_nova', input, output], { cwd: root });
+    const binary = JSON.parse(execution.stdout);
+    if (binary.status !== 'PASS' || binary.playback?.status !== 'DECODED' || !binary.videoPreserved || !binary.sharedAudio) {
+      throw Object.assign(new Error('Vague Nova validation failed'), { binary });
+    }
+    return { binary };
+  }
   if (selected.id === 'original' || selected.engine === 'binary') {
     const target = path.join(workspace, selected.id + path.extname(output));
     const report = path.join(workspace, selected.id + '.json');
