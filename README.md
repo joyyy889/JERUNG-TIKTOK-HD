@@ -34,24 +34,30 @@ HQ3_TEST_VIDEO=/path/to/source.mp4 npm test
 npm --prefix video-engine test
 ```
 
-## Vague Nova experiment
+## Vague Nova experiment (V2)
 
-Select **JERUNG Vague Nova — Experimental** in the workbench. It is a separate
-experimental method, not a change to HQ1. It accepts a single H.264 or HEVC video
-with stereo AAC. FFmpeg stream-copies video and original audio, encodes one
-additional 48 kHz AAC stream (320 kbps target) padded to video duration + 401 ms,
-and Python rebuilds the sample tables and fast-start MP4 with two references to
-the same added AAC data. One added track switches to the reference AAC PCE sample
-description for its final eight samples. Original AAC is retained as one chunk;
-video chunk grouping follows the remux and is not a fixed percentage.
+The existing **JERUNG Vague Nova — Experimental** method now uses formula V2.
+The method ID remains `vague-nova`; no additional registry entry is added.
 
-The method fails closed if video packet hashes, rational timestamps, video
-extradata, shared audio offsets, or full FFmpeg decode do not validate.
-This is not an exact clone: AAC encoder output, original audio sample count
-and interleaving can differ from the reference. Local decode does not prove
-smooth device playback or TikTok transcoding bypass. Do not promote the
-experiment to production or sync HQ1 into this branch until the full regression
-suite and the intended real-upload test are verified.
+- Stream-copy H.264/HEVC, retaining exact rational packet timing and HDR/Dolby
+  Vision signaling. Increase small video clocks by powers of two until at least
+  10,000 ticks/s (600 becomes 19,200; 1,000,000 stays unchanged).
+- Generate one 48 kHz AAC stream with 18 frames of padding (18,432 PCM samples,
+  384 ms), and normalize the final 18 sample durations to 1024 ticks each.
+- Select AAC target bitrate using a bounded source-bitrate heuristic, 320–352 kbps.
+- Preserve all original AAC access units, retain a physically duplicated copy
+  interleaved with media, and reference a contiguous original-audio copy.
+- Enable the two added tracks, sharing their sample offsets. Apply the second
+  AAC sample description to the last eight samples and normalize their edit list.
+- Rebuild the fast-start MP4 and reject packet, timing, signaling, shared-offset
+  or decoder validation failures.
+
+The adaptive rules are experimental approximations based on two reference
+files, not a recovered universal algorithm. Original audio sample count is
+preserved rather than unconditionally adding a synthetic packet. The resulting
+chunk counts and AAC bitrate need not match the reference exactly. Preserving
+Dolby Vision intentionally differs from the observed reference MOV conversion.
+Full regression and real TikTok uploads are required before claiming success.
 
 ```bash
 python3 -m hq3.vague_nova input.mov output.mp4
