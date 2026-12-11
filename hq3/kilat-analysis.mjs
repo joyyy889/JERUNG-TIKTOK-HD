@@ -23,7 +23,7 @@ function patchIssues(base, output, variant) {
     if (!original) continue;
     const before = base.packets.tracks[original.index];
     const after = output.packets.tracks[stream.index];
-    const aacTail = variant === 'V4' && i === 0;
+    const aacTail = ['V4', 'V5'].includes(variant) && i === 0;
     const key = aacTail ? 'prefixWithoutLastFourSha256' : 'sha256';
     if (!before?.[key] || before[key] !== after?.[key] || before.count !== after.count ||
         !before.timelineSha256 || before.timelineSha256 !== after.timelineSha256 ||
