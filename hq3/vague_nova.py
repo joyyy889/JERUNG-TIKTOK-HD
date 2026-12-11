@@ -91,6 +91,26 @@ def rebuild(base, output):
     output.write_bytes(prefix+box(b'moov',m)+free+box(b'mdat',payload))
     return {'videoChunks':len(chunks[0]),'originalAudioChunks':1,'sharedAudioChunks':len(chunks[2]),'descriptionSwitchSample':split}
 
+def evidence(file, stream, packet_count, chunks):
+    meta=probe(file,'-show_format')['format']
+    return {'size':file.stat().st_size,'movieDuration':float(meta['duration']),
+            'tracks':[{'type':'vide','codedDimensions':[stream['width'],stream['height']],
+                       'codec':stream.get('codec_tag_string',stream['codec_name']),
+                       'fps':stream['avg_frame_rate'],'samples':packet_count,
+                       'timescale':Fraction(stream['time_base']).denominator,'chunks':chunks}]}
+
+def source_chunks(file):
+    try:
+        movie=get(file.read_bytes(),b'moov')
+        for kind, track in boxes(movie):
+            if kind!=b'trak': continue
+            media=get(track,b'mdia')
+            if get(media,b'hdlr')[8:12]!=b'vide': continue
+            table=dict(boxes(get(get(media,b'minf'),b'stbl')))
+            return struct.unpack_from('>I',table.get(b'stco',table.get(b'co64')),4)[0]
+    except (ValueError, KeyError, TypeError, struct.error):
+        return None
+
 def process(source,output):
     source=Path(source);output=Path(output)
     if source.resolve()==output.resolve() or output.exists(): raise ValueError('Use a new output path')
@@ -111,7 +131,7 @@ def process(source,output):
         a=probe(output,'-select_streams','a:1','-show_packets','-show_data_hash','sha256','-show_entries','packet=pos,size,data_hash,pts,dts,duration')['packets']; b=probe(output,'-select_streams','a:2','-show_packets','-show_data_hash','sha256','-show_entries','packet=pos,size,data_hash,pts,dts,duration')['packets']
         if [{k:v for k,v in x.items() if k!='side_data_list'} for x in a]!=[{k:v for k,v in x.items() if k!='side_data_list'} for x in b]: raise ValueError('Shared audio references mismatch')
         run('ffmpeg','-v','error','-xerror','-i',str(output),'-map','0:v:0','-map','0:a','-f','null','-')
-        return {'status':'PASS','playback':{'status':'DECODED','decoder':'FFmpeg'},'videoPackets':len(result),'videoPreserved':True,'sharedAudio':True,'audioTracks':3,'limitations':['Reference PCE sample description is experimental; decoder acceptance is not playback guarantee','Original AAC packet count preserved; no synthetic extra packet','TikTok upload untested'],**report}
+        return {'status':'PASS','playback':{'status':'DECODED','decoder':'FFmpeg'},'structuralValidation':'PASS','original':evidence(source,before,len(packets),source_chunks(source)),'output':evidence(output,after,len(result),report['videoChunks']),'videoPackets':len(result),'videoPreserved':True,'sharedAudio':True,'audioTracks':3,'limitations':['Reference PCE sample description is experimental; decoder acceptance is not playback guarantee','Original AAC packet count preserved; no synthetic extra packet','TikTok upload untested'],**report}
     except Exception:
         output.unlink(missing_ok=True); raise
 
