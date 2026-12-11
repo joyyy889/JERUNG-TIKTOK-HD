@@ -9,7 +9,7 @@ import { methods, processMedia } from './methods.mjs';
 import { classify, tiktokUrl } from './tiktok.mjs';
 
 test('the catalog contains exactly the twelve active HQ3 methods', async () => {
-  assert.deepEqual(methods.map(method => method.id), ['original', 'hq1-v4', 'matrix_c',
+  assert.deepEqual(methods.map(method => method.id), ['original', 'hq1-v5', 'matrix_c',
     'shift_a', 'shift_b', 'shift_c', 'shift_d', 'interleave_a', 'interleave_b', 'interleave_c', 'canonical_b', 'vague-nova']);
   for (const id of ['hq1', 'hq1-v1', 'hq1-v2', 'hq1-v3', 'hq2']) {
     await assert.rejects(processMedia({ id }), /Unknown HQ3 processing method/);
@@ -87,6 +87,21 @@ test('Vague Nova preserves video and shares added AAC packet offsets', { skip: !
     assert.equal(result.binary.silenceTailSamples, 18);
     assert.ok(result.binary.hiddenAudioBytes > 0);
     assert.ok(result.binary.originalAudioSamples > 0);
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
+});
+
+test('HQ1 V5 retains the original clock and produces a verified relative shadow', { skip: !process.env.HQ3_V5_TEST_VIDEO }, async () => {
+  const workspace = await mkdtemp(path.join(tmpdir(), 'hq3-v5-test-'));
+  try {
+    const method = methods.find(entry => entry.id === 'hq1-v5');
+    const result = await processMedia(method, path.resolve(process.env.HQ3_V5_TEST_VIDEO),
+      path.join(workspace, 'v5.mp4'), workspace, () => {}, new Map());
+    assert.equal(result.patch.variant, 'V5');
+    assert.equal(result.patch.relativeShadow, true);
+    assert.equal(result.patch.secondaryMdatSize, 68);
+    assert.equal(result.patch.audioSamplesReplaced, 4);
   } finally {
     await rm(workspace, { recursive: true, force: true });
   }
