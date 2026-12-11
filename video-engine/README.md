@@ -1,5 +1,17 @@
 # JERUNG TIKTOK HD — video engine
 
+## Active Jerung Method — Vague Nova V2
+
+The normal `jerung` request (including the default CLI invocation and explicit V0) now uses the unchanged Vague Nova V2 worker copied from HQ3. It preserves H.264/HEVC video packets and timing and adds shared AAC audio references. Python 3, FFmpeg and FFprobe must be on PATH. The worker currently requires one H.264/HEVC video and one stereo AAC track; unsupported layouts or failed validation are rejected, not silently routed to KilatFrame.
+
+```bash
+npm --prefix video-engine run optimize -- input.mov output.mp4 --method jerung
+npm --prefix video-engine test
+```
+
+HDR and Upscale retain their existing encoder settings and KilatFrame V4 finalization. No Vague Nova processing is applied to those methods. Explicit legacy Jerung `--kilatframe V1` through `V4` remain available for R&D and regression testing only; the older Jerung modes documented below are historical/legacy and do not override the normal V2 route. Passing local validation does not guarantee TikTok HD delivery.
+
+
 This isolated Node.js video engine does not modify the existing `studio-web` frontend.
 
 ## HDR Method
