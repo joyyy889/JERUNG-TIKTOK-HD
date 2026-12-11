@@ -1,7 +1,7 @@
 import { copyFile, readFile, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { inspectKilatFrame, patchKilatFrame } from '../video-engine/src/kilatframe.js';
+import { inspectKilatFrame } from '../video-engine/src/kilatframe.js';
 import { probe, run } from './media.mjs';
 
 const hqEntry = fileURLToPath(new URL('./hq.mjs', import.meta.url));
@@ -21,8 +21,8 @@ const binaryMethods = [
 export const methods = [
   { id: 'original', engine: 'original', variant: null, name: 'Original Video (Benchmark)',
     operation: 'Preserve the original samples and timing in a compatible MP4 benchmark.' },
-  { id: 'hq1-v4', engine: 'hq1', variant: 'V4', name: 'JERUNG HQ1 V4 — Full Patch',
-    operation: 'Run HQ1 and apply both container patches with the four-sample AAC tail replacement.' },
+  { id: 'hq1-v5', engine: 'hq1', variant: 'V5', name: 'JERUNG HQ1 V5 — Relative MOOV Shadow',
+    operation: 'Run HQ1 with the source timescale, timeline interleaving, relative MOOV shadow and validated four-sample AAC tail.' },
   ...binaryMethods.map(([id, name, operation]) => ({
     id, engine: 'binary', variant: null, name: `JERUNG ${name}`, operation
   })),
@@ -76,17 +76,24 @@ export async function processMedia(method, input, output, workspace, stage, base
   const base = path.join(workspace, 'hq1-base.mp4');
   stage('Running the HQ1 core');
   const execution = await run(process.execPath, [hqEntry, input, base], {
-    env: { JERUNG_ENCODE_MODE: 'hq-hevc' }
+    env: { JERUNG_ENCODE_MODE: 'hq-hevc', JERUNG_PRESERVE_VIDEO_CLOCK: '1' }
   });
   const core = JSON.parse(execution.stdout);
   delete core.output;
   baselines.set('hq1', { base });
-  stage('Applying KilatFrame V4');
-  const patch = await patchKilatFrame(base, output, 'V4', { ...await probe(base), retainInvalid: true });
-  try {
-    await validateMp4Container(output);
-  } catch (error) {
-    throw new Error(`HQ1 V4 output failed MP4 container validation: ${error.message}`);
+  if (core.validationErrors?.length) throw new Error(core.validationErrors.join('; '));
+  await validateMp4Container(base);
+  const sourceInfo = await probe(input);
+  const baseInfo = await probe(base);
+  if (sourceInfo.video?.time_base !== baseInfo.video?.time_base) throw new Error('HQ1 V5 changed the source video timescale');
+  if (baseInfo.audio?.length !== 1 || baseInfo.audio[0].codec_name !== 'aac' ||
+      baseInfo.audio[0].profile !== 'LC' || ![1, 2].includes(baseInfo.audio[0].channels)) {
+    throw new Error('HQ1 V5 requires one mono/stereo AAC-LC track');
   }
+  stage('Applying KilatFrame V5 relative MOOV shadow');
+  const patched = await run('python3', ['-m', 'hq3.kilat_v5', base, output, String(baseInfo.audio[0].channels)], { cwd: root });
+  const patch = JSON.parse(patched.stdout);
+  const structure = await validateMp4Container(output);
+  if (patch.variant !== 'V5' || !patch.relativeShadow || patch.audioSamplesReplaced !== 4) throw new Error('Invalid V5 patch result');
   return { core, patch };
 }
