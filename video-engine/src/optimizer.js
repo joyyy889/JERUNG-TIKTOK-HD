@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { access, mkdir, mkdtemp, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { patchKilatFrame, variants, measureKilatFrame } from './kilatframe.js';
 import { buildHdrEncoding, validateHdrOutput } from './hdr.js';
 import { buildResizeEncoding, resizeDimensions, validateResizeOutput } from './resize.js';
@@ -462,6 +463,40 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
       await rename(publishPath, outputPath);
       return { success: true, mode, encoder, bitrate, settings, audioMode: copyAudio ? 'copy' : 'aac-lc',
         output: outputPath, outputBytes, properties, patch, integrity };
+    }
+
+    // Jerung Method: use the locked Nova V2 formula for normal requests.
+    // Explicit legacy KilatFrame variants remain available only for regression/R&D.
+    // HDR and resize return above, before this route, with their original V4 path.
+    if (method === 'jerung' && kilatframe === 'V0') {
+      const worker = fileURLToPath(new URL('./vague_nova.py', import.meta.url));
+      const { stdout } = await run(process.env.PYTHON_PATH || 'python3', [worker, inputPath, tempPath]);
+      const patch = JSON.parse(stdout);
+      if (patch.formulaVersion !== 2 || patch.status !== 'PASS' ||
+          patch.playback?.status !== 'DECODED' || !patch.videoPreserved ||
+          !patch.sharedAudio || patch.audioTracks !== 3 || patch.silenceTailSamples !== 18) {
+        throw new Error('Vague Nova V2 validation failed');
+      }
+      const final = await probe(tempPath);
+      const source = primaryVideo(before);
+      const target = primaryVideo(final);
+      if (!target || target.codec_name !== source.codec_name ||
+          target.width !== source.width || target.height !== source.height ||
+          audioStreams(final).length !== 3) throw new Error('Vague Nova output stream mismatch');
+      const fps = parseRate(target.avg_frame_rate) ?? parseRate(target.r_frame_rate);
+      const sourceFps = parseRate(source.avg_frame_rate) ?? parseRate(source.r_frame_rate);
+      if (!near(sourceFps, fps, 0.01)) throw new Error('Vague Nova changed video frame rate');
+      const outputBytes = (await stat(tempPath)).size;
+      await rename(tempPath, outputPath);
+      return {
+        success: true, mode: 'vague-nova-v2', method: 'jerung',
+        output: outputPath, inputBytes: inputStat.size, outputBytes,
+        sourceVideoCodec: source.codec_name, outputVideoCodec: target.codec_name,
+        properties: { width: target.width, height: target.height, fps, duration: duration(final) },
+        patch, integrity: { videoPacketHashesMatch: true, videoTimelineMatch: true,
+          videoConfigMatch: true, sharedAudio: true, localDecodePassed: true,
+          tiktokVerification: 'not-tested-for-this-output' }
+      };
     }
 
     if (ENCODE_MODE === 'hq-hevc') {
