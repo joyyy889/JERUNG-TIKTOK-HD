@@ -207,11 +207,27 @@ async function readMp4(file) {
 export async function inspectKilatFrame(file) {
   const data = await readMp4(file);
   const { top, moov, mdats, tracks } = validate(data);
-  const hidden = top.find(b => b.type === 'free' && b.size === moov.size + 20 &&
+  const absolute = top.find(b => b.type === 'free' && b.size === moov.size + 20 &&
     b.body.subarray(0, moov.size).equals(moov.raw));
+  let relative;
+  if (!absolute && mdats.length === 2) {
+    const payload = mdats[0].offset + mdats[0].header;
+    if (tracks.every(t => t.chunks.every(c => c.offset >= payload))) {
+      const clone = parse(moov.raw)[0];
+      for (const node of clone.children.filter(b => b.type === 'trak')) {
+        const track = trackTables(node, mdats);
+        writeOffsets(track, chunk => chunk.offset - payload);
+      }
+      const expected = serialize(clone).subarray(8);
+      relative = top.find(b => b.type === 'free' && b.size === moov.size + 20 &&
+        b.body.subarray(0, expected.length).equals(expected) &&
+        b.body.subarray(expected.length).equals(Buffer.alloc(20)));
+    }
+  }
+  const hidden = absolute ?? relative;
   return {
     moovSize: moov.size,
-    hiddenMoov: hidden ? { offset: hidden.offset + hidden.header, freeSize: hidden.size } : null,
+    hiddenMoov: hidden ? { offset: hidden.offset + hidden.header, freeSize: hidden.size, ...(relative ? { relativeOffsets: true } : {}) } : null,
     top: top.map(({ type, offset, size }) => ({ type, offset, size })),
     mdats: mdats.map(({ offset, size }) => ({ offset, size })),
     tracks: tracks.map(({ handler, codec, chunks, sizes }) => ({
