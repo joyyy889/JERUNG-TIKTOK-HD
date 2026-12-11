@@ -37,7 +37,7 @@ export async function validateMp4Container(file) {
   if (!mp4Brand.test(meta.format.tags?.major_brand ?? '')) {
     throw new Error('Output does not declare a compatible MP4 file type');
   }
-  await inspectKilatFrame(file);
+  return inspectKilatFrame(file);
 }
 
 export async function processMedia(method, input, output, workspace, stage, baselines) {
@@ -94,6 +94,7 @@ export async function processMedia(method, input, output, workspace, stage, base
   const patched = await run('python3', ['-m', 'hq3.kilat_v5', base, output, String(baseInfo.audio[0].channels)], { cwd: root });
   const patch = JSON.parse(patched.stdout);
   const structure = await validateMp4Container(output);
-  if (patch.variant !== 'V5' || !patch.relativeShadow || patch.audioSamplesReplaced !== 4) throw new Error('Invalid V5 patch result');
+  if (patch.variant !== 'V5' || !patch.relativeShadow || patch.audioSamplesReplaced !== 4 ||
+      !structure.hiddenMoov?.relativeOffsets || structure.mdats.length !== 2 || structure.mdats[1].size !== 68) throw new Error('Invalid V5 patch result');
   return { core, patch };
 }
