@@ -1,6 +1,6 @@
 # JERUNG HQ3 R&D Lab
 
-The HQ3 workbench offers eleven methods: the Original Video benchmark, JERUNG HQ1 V4, and the nine binary experiments listed below. Only Original Video is selected by default. Each selected method starts from the same original upload.
+The HQ3 workbench offers twelve methods: the Original Video benchmark, JERUNG HQ1 V4, the nine binary experiments listed below, and the opt-in Vague Nova experiment. Only Original Video is selected by default. Each selected method starts from the same original upload.
 
 ## Codespaces
 
@@ -13,7 +13,7 @@ npm start
 
 Open the private HTTPS URL for port **3000** from **Ports**. Upload an MP4 or MOV, select individual methods or use **Select all** and **Deselect all**, then run the selection. HQ3 displays processing stages and separate validation status. **Download all as ZIP** exports every completed video and the diagnostics for all selected methods. Prior runs are available in history.
 
-Run the same eleven-method registry and export from the terminal with:
+Run the same twelve-method registry and export from the terminal with:
 
 ```bash
 npm run test:kilatframe -- /path/to/source.mp4 /tmp/hq3-results.zip
@@ -31,6 +31,31 @@ The source preview, HQ1, and optional post-upload checkpoint analysis continue t
 
 ```bash
 HQ3_TEST_VIDEO=/path/to/source.mp4 npm test
+npm --prefix video-engine test
+```
+
+## Vague Nova experiment
+
+Select **JERUNG Vague Nova — Experimental** in the workbench. It is a separate
+experimental method, not a change to HQ1. It accepts a single H.264 or HEVC video
+with stereo AAC. FFmpeg stream-copies video and original audio, encodes one
+additional 48 kHz AAC stream (320 kbps target) padded to video duration + 401 ms,
+and Python rebuilds the sample tables and fast-start MP4 with two references to
+the same added AAC data. One added track switches to the reference AAC PCE sample
+description for its final eight samples. Original AAC is retained as one chunk;
+video chunk grouping follows the remux and is not a fixed percentage.
+
+The method fails closed if video packet hashes, rational timestamps, video
+extradata, shared audio offsets, or full FFmpeg decode do not validate.
+This is not an exact clone: AAC encoder output, original audio sample count
+and interleaving can differ from the reference. Local decode does not prove
+smooth device playback or TikTok transcoding bypass. Do not promote the
+experiment to production or sync HQ1 into this branch until the full regression
+suite and the intended real-upload test are verified.
+
+```bash
+python3 -m hq3.vague_nova input.mov output.mp4
+HQ3_NOVA_TEST_VIDEO=/path/to/input.mov npm test
 npm --prefix video-engine test
 ```
 
