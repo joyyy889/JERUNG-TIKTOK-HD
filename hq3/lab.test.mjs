@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import { compare, inspect } from './media.mjs';
 import { validatePlaybackFps } from './kilat-analysis.mjs';
 import { methods, processMedia } from './methods.mjs';
 import { classify, tiktokUrl } from './tiktok.mjs';
 
-test('the catalog contains exactly the eleven active HQ3 methods', async () => {
+test('the catalog contains exactly the twelve active HQ3 methods', async () => {
   assert.deepEqual(methods.map(method => method.id), ['original', 'hq1-v4', 'matrix_c',
-    'shift_a', 'shift_b', 'shift_c', 'shift_d', 'interleave_a', 'interleave_b', 'interleave_c', 'canonical_b']);
+    'shift_a', 'shift_b', 'shift_c', 'shift_d', 'interleave_a', 'interleave_b', 'interleave_c', 'canonical_b', 'vague-nova']);
   for (const id of ['hq1', 'hq1-v1', 'hq1-v2', 'hq1-v3', 'hq2']) {
     await assert.rejects(processMedia({ id }), /Unknown HQ3 processing method/);
   }
@@ -67,4 +69,21 @@ test('HQ1 downgrades a 0.1 FPS difference only when duration, frames and timesta
   const warning = validatePlaybackFps(source, video(29.9), 1, true);
   assert.equal(warning.status, 'warning');
   assert.equal(warning.issues.length, 0);
+});
+
+
+test('Vague Nova preserves video and shares added AAC packet offsets', { skip: !process.env.HQ3_NOVA_TEST_VIDEO }, async () => {
+  const workspace = await mkdtemp(path.join(tmpdir(), 'hq3-nova-test-'));
+  try {
+    const method = methods.find(entry => entry.id === 'vague-nova');
+    const result = await processMedia(method, path.resolve(process.env.HQ3_NOVA_TEST_VIDEO),
+      path.join(workspace, 'nova.mp4'), workspace, () => {}, new Map());
+    assert.equal(result.binary.status, 'PASS');
+    assert.equal(result.binary.playback.status, 'DECODED');
+    assert.equal(result.binary.videoPreserved, true);
+    assert.equal(result.binary.sharedAudio, true);
+    assert.equal(result.binary.audioTracks, 3);
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
 });
