@@ -29,11 +29,16 @@ const iosGuide = document.getElementById('ios-guide');
 const iosVideo = iosGuide.querySelector('video');
 
 document.addEventListener('click', event => {
-  if (!event.target.closest('#watch-ios') || iosGuide.open) return;
+  const trigger = event.target.closest('#watch-ios, #watch-android');
+  if (!trigger || iosGuide.open) return;
+  const android = trigger.id === 'watch-android';
+  const label = 'JERUNG HD · WhatsApp ' + (android ? 'Android' : 'iOS');
+  iosGuide.setAttribute('aria-label', label);
+  iosVideo.setAttribute('aria-label', label);
   iosGuide.querySelector('button').setAttribute('aria-label', tr('Close tutorial','Tutup tutorial'));
   iosGuide.showModal();
   audioState();
-  iosVideo.src = 'assets/jerung-ios.mp4';
+  iosVideo.src = android ? 'assets/jerung-android.mp4' : 'assets/jerung-ios.mp4';
   iosVideo.play().catch(() => {}); // Native controls remain usable if autoplay is blocked.
 });
 iosGuide.addEventListener('click', event => {
@@ -69,7 +74,7 @@ function how() {
     <div class="grid">${btn('iOS','device:iOS',device==='iOS'?'active':'')}${btn('Android','device:Android',device==='Android'?'active':'')}</div>
     <ol>${steps.map(step => `<li>${step}</li>`).join('')}</ol>
     <div class="tile">${tr('Do not save to Gallery, re-edit, add music or mention/tag people.','Jangan simpan ke Galeri, edit semula, tambah lagu atau mention/tag individu.')}${device==='Android'?'<br>'+tr('Do not complete the download.','Jangan muat turun sehingga habis.'):''}</div>
-    ${device==='iOS'?`<button type="button" id="watch-ios" class="btn wide" aria-haspopup="dialog" aria-controls="ios-guide">${tr('Watch Tutorial','Tonton Tutorial')}</button>`:`<button disabled class="wide">${tr('Tutorial pending','Tutorial belum tersedia')}</button>`}
+    <button type="button" id="watch-${device.toLowerCase()}" class="btn wide" aria-haspopup="dialog" aria-controls="ios-guide">${tr('Watch Tutorial','Tonton Tutorial')}</button>
     <p class="ws-guide-limits muted">${tr('Package limits per video', 'Had setiap video mengikut pakej')} · ${packageLimits}</p>
   `, 'how');
 }
