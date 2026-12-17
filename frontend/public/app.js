@@ -25,6 +25,29 @@ function wsPackageLimit(max) {
   return tr(`Max ${max} MB/video`, `Maksimum ${max} MB/video`);
 }
 
+const iosGuide = document.getElementById('ios-guide');
+const iosVideo = iosGuide.querySelector('video');
+
+document.addEventListener('click', event => {
+  if (!event.target.closest('#watch-ios') || iosGuide.open) return;
+  iosGuide.querySelector('button').setAttribute('aria-label', tr('Close tutorial','Tutup tutorial'));
+  iosGuide.showModal();
+  audioState();
+  iosVideo.src = 'assets/jerung-ios.mp4';
+  iosVideo.play().catch(() => {}); // Native controls remain usable if autoplay is blocked.
+});
+iosGuide.addEventListener('click', event => {
+  if (event.target === iosGuide || event.target.closest('button')) iosGuide.close();
+});
+iosGuide.addEventListener('close', () => {
+  if (iosGuide.open) return;
+  iosVideo.pause();
+  iosVideo.removeAttribute('src');
+  iosVideo.load();
+  audioState();
+});
+window.addEventListener('pagehide', () => iosGuide.close());
+
 function how() {
   const steps = [
     tr('Open JERUNG HD on WhatsApp.', 'Buka JERUNG HD di WhatsApp.'),
@@ -46,7 +69,7 @@ function how() {
     <div class="grid">${btn('iOS','device:iOS',device==='iOS'?'active':'')}${btn('Android','device:Android',device==='Android'?'active':'')}</div>
     <ol>${steps.map(step => `<li>${step}</li>`).join('')}</ol>
     <div class="tile">${tr('Do not save to Gallery, re-edit, add music or mention/tag people.','Jangan simpan ke Galeri, edit semula, tambah lagu atau mention/tag individu.')}${device==='Android'?'<br>'+tr('Do not complete the download.','Jangan muat turun sehingga habis.'):''}</div>
-    ${device==='iOS'?`<a class="btn wide" href="https://vt.tiktok.com/ZSsmR3p5g/" target="_blank" rel="noopener noreferrer">${tr('Watch Tutorial','Tonton Tutorial')}</a>`:`<button disabled class="wide">${tr('Tutorial pending','Tutorial belum tersedia')}</button>`}
+    ${device==='iOS'?`<button type="button" id="watch-ios" class="btn wide" aria-haspopup="dialog" aria-controls="ios-guide">${tr('Watch Tutorial','Tonton Tutorial')}</button>`:`<button disabled class="wide">${tr('Tutorial pending','Tutorial belum tersedia')}</button>`}
     <p class="ws-guide-limits muted">${tr('Package limits per video', 'Had setiap video mengikut pakej')} · ${packageLimits}</p>
   `, 'how');
 }
@@ -113,7 +136,7 @@ if(jobStage==='done')h+=`<div class="center"><div class="audit-success">✓</div
 if(jobStage==='error')h+=`<div class="center"><div class="audit-success audit-failure">!</div><h2>${tr('Processing Failed','Pemprosesan Gagal')}</h2><p>${tr('Unable to process your video. Please try again.','Video tidak dapat diproses. Cuba semula.')}</p><small>${tr('Trial usage has not been deducted.','Penggunaan Trial tidak ditolak.')}</small></div>${btn(tr('Try Again','Cuba Semula'),'retryJob','primary wide')}${btn(tr('Choose Another Video','Pilih Video Lain'),'resetJob','wide')}`;el.innerHTML=h;if(scroll)el.scrollIntoView({behavior:'smooth',block:'start'});}
 function stopJob(){clearInterval(jobTimer);jobTimer=null}function resetJob(clear=false){stopJob();jobStage='idle';if(clear){if(url)URL.revokeObjectURL(url);url=file=meta=null;sample=false;uploadError=''}render()}
 function startJob(){refreshTrial();if(!canStart()||!['idle','error'].includes(jobStage))return;stopJob();$('preview')?.pause();jobStage='upload';jobProgress=0;jobQueue=3;jobElapsed=0;refreshAuditPanels();jobView(true);jobTimer=setInterval(()=>{if(jobStage==='upload'){jobProgress=Math.min(100,jobProgress+10);if(jobProgress===100)jobStage='queue'}else if(jobStage==='queue'){if(--jobQueue===0){jobStage='process';jobProgress=0}}else if(jobStage==='process'){jobElapsed++;jobProgress=Math.min(100,jobProgress+10);if(jobFail&&jobProgress>=60){jobStage='error';stopJob();refreshAuditPanels()}else if(jobProgress===100){jobStage='done';auditSuccess++;if(auditPackage==='trial'){if(!auditFirst)auditFirst=Date.now();auditUsed=Math.min(3,auditUsed+1);}refreshAuditPanels();jobExpiry=Date.now()+600000;stopJob();jobTimer=setInterval(()=>{if(Date.now()>=jobExpiry){stopJob();jobView()}else if($('jobCountdown'))$('jobCountdown').textContent=jobTime(Math.ceil((jobExpiry-Date.now())/1000))},1000)}}jobView()},700)}
-let observer,activeCompare=false;function audioState(){let a=$('bgm');a.volume=.2;let preview=$('preview');if(music&&!document.hidden&&(!preview||preview.paused||preview.muted)){if(a.paused)a.play().catch(()=>{})}else if(!a.paused)a.pause()}
+let observer,activeCompare=false;function audioState(){let a=$('bgm');a.volume=.2;let preview=$('preview');if(music&&!iosGuide.open&&!document.hidden&&(!preview||preview.paused||preview.muted)){if(a.paused)a.play().catch(()=>{})}else if(!a.paused)a.pause()}
 function sync(){observer?.disconnect();let a=$('before'),b=$('after');if(!a||!b)return;const status=$('compareStatus');const ready=()=>{if(a.readyState<1||b.readyState<1)return;let duration=Math.min(a.duration,b.duration);if(!Number.isFinite(duration)||duration<=0)return;let t=compareTime%duration;a.currentTime=t;b.currentTime=t;};a.addEventListener('loadedmetadata',ready);b.addEventListener('loadedmetadata',ready);const start=()=>{if(!playing||!activeCompare)return;Promise.all([a.play(),b.play()]).catch(()=>{if(!a.isConnected)return;a.pause();b.pause();playing=false;activeCompare=false;status.textContent=tr('Tap Play to start playback.','Tekan Main untuk memainkan video.');audioState()})};a.addEventListener('timeupdate',()=>{if(!b.readyState)return;let end=Math.min(a.duration,b.duration);if(a.currentTime>=end-.035||a.ended||b.ended){a.currentTime=b.currentTime=0;start()}else if(Math.abs(a.currentTime-b.currentTime)>.12)b.currentTime=a.currentTime});for(let v of [a,b]){v.addEventListener('ended',()=>{a.currentTime=b.currentTime=0;start()});v.addEventListener('error',()=>{status.textContent=tr('Video playback unavailable on this browser.','Video tidak boleh dimainkan dalam browser ini.');playing=false;a.pause();b.pause();audioState()})}observer=new IntersectionObserver(es=>{if(!a.isConnected)return;activeCompare=es[0].isIntersecting&&playing;if(activeCompare)start();else{a.pause();b.pause()}audioState()},{threshold:.25});observer.observe(a.closest('.compare'));}
 function showFile(){let v=$('preview');if(!v||!file)return;const update=()=>{const el=$('fileMetadata');if(!el)return;el.hidden=false;el.innerHTML=[[tr('File Size','Saiz Fail'),(file.size/1000000).toFixed(2)+' MB'],[tr('Resolution','Resolusi'),meta?meta.w+' × '+meta.h:'—'],[tr('Duration','Tempoh'),meta?meta.d+'s':'—'],[tr('Format','Format'),file.name.split('.').pop().toUpperCase()]].map(([k,val])=>`<div><small>${k}</small><strong>${esc(val)}</strong></div>`).join('')};$('meta').textContent=file.name;update();document.querySelector('[data-action="remove"]').disabled=false;document.querySelector('[data-action="startJob"]').disabled=!canStart();if(sample)return;const current=file;const text=()=>`${current.name} · ${(current.size/1000000).toFixed(2)} MB${meta?` · ${meta.w}×${meta.h} · ${meta.d}s`:''} · ${tr('FPS / codec: backend verification required','FPS / codec: perlu pengesahan backend')}`;$('meta').textContent=current.name;v.hidden=false;$('uploadPanel').querySelector('.audit-upload').hidden=true;v.onloadedmetadata=()=>{if(file!==current||!v.isConnected)return;meta={w:v.videoWidth,h:v.videoHeight,d:Number.isFinite(v.duration)?v.duration.toFixed(1):'—'};$('meta').textContent=current.name;update()};v.onerror=()=>{if(v.isConnected)$('meta').textContent=text()+' · '+tr('Preview unsupported; file retained.','Preview tidak disokong; fail dikekalkan.')};v.onplay=()=>{playing=false;$('before')?.pause();$('after')?.pause();activeCompare=false;audioState()};v.onpause=audioState;v.onended=audioState;v.src=url;document.querySelector('[data-action="remove"]').disabled=false;}
 const contacts = [

@@ -238,3 +238,23 @@ body:not(.admin-page) .audit-upload,body:not(.admin-page) .audit-meta div{backgr
 .review-stars { display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .review-stars label { display: inline-flex; align-items: center; gap: 4px; }
 .review-stars input { width: auto; accent-color: var(--accent); }
+
+/* The video URL is set only when the iOS guide is opened. */
+html:has(#ios-guide[open]) { overflow: hidden; }
+#ios-guide {
+  margin: auto; padding: 0; border: 0; border-radius: 18px;
+  background: #030912; color: white; overflow: hidden;
+  width: min(92vw, 440px, calc((90vh - 48px) * .5625));
+  width: min(92vw, 440px, calc((90dvh - 48px) * .5625));
+  box-shadow: 0 16px 64px #0009;
+}
+#ios-guide::backdrop { background: rgba(0, 6, 15, .84); }
+#ios-guide button {
+  display: block; margin: 2px 4px 2px auto; padding: 0;
+  width: 44px; height: 44px; min-height: 0; background: transparent;
+  border: 0; box-shadow: none; color: white; font: 28px/1 sans-serif;
+}
+#ios-guide video {
+  display: block; width: 100%; height: auto; aspect-ratio: 9 / 16;
+  object-fit: contain; background: black;
+}
