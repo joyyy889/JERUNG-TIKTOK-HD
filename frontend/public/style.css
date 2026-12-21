@@ -258,3 +258,77 @@ html:has(#ios-guide[open]) { overflow: hidden; }
   display: block; width: 100%; height: auto; aspect-ratio: 9 / 16;
   object-fit: contain; background: black;
 }
+
+/* Liquid Glass V2 */
+body:is([data-page=home], [data-page=tt], [data-page=ws]) {
+  font-family: "Space Grotesk", system-ui, sans-serif;
+  --heading: "Poppins", system-ui, sans-serif;
+}
+body[data-page=home] .jh-green { --accent: #65efbc; }
+body:where([data-page=home], [data-page=tt], [data-page=ws]) :is(h1,h2,h3,button,a.btn,.price,.jh-kicker) {
+  font-family: var(--heading);
+  font-weight: 700;
+}
+body[data-page=home] .jh-kicker,
+#app :is(.jh-list,.feature-list) li::before { color: var(--accent); }
+
+body:is([data-page=home], [data-page=tt], [data-page=ws]) #app :is(section,:where(#jobPanel),.jh-card,.tile,.membership-card) {
+  background: linear-gradient(145deg, rgb(255 255 255 / 7%), transparent 38%),
+              rgb(9 28 44 / 50%);
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
+  border-top-color: rgb(255 255 255 / 35%);
+  box-shadow: inset 0 1px 1px #ffffff12, 0 12px 32px #0003;
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+body:is([data-page=ws], [data-page=tt]) #app section :is(.tile,.membership-card,section) {
+  background: linear-gradient(135deg, rgb(255 255 255 / 6%), transparent 48%),
+              rgb(12 38 53 / 20%);
+  box-shadow: inset 0 1px 1px #ffffff0d, 0 5px 16px #0002;
+}
+body:is([data-page=home], [data-page=ws], [data-page=tt]) :is(.primary,.jh-action) {
+  background: linear-gradient(115deg, color-mix(in srgb, var(--accent), white 24%), var(--accent));
+  color: #03202a;
+  box-shadow: inset 0 1px 1px #ffffffa8, 0 5px 18px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  body:is([data-page=home], [data-page=ws], [data-page=tt]) :is(button,a.btn) {
+    transition: scale 320ms cubic-bezier(.2,1.55,.4,1), filter 180ms, border-color 200ms;
+  }
+  body:is([data-page=home], [data-page=ws], [data-page=tt]) :is(button:enabled,a.btn):active {
+    scale: .96;
+    filter: brightness(.9);
+    transition-duration: 90ms;
+  }
+}
+@media (min-width: 740px) {
+  .original-home { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); column-gap: 18px; }
+  .jh-hero { grid-column: 1 / -1; }
+  .jh-card { display: flex; flex-direction: column; }
+  .jh-card .jh-action { margin-top: auto; }
+}
+
+body[data-page=tt] .grid.packages {
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: clamp(8px,2vw,16px);
+}
+.packages .membership-card {
+  padding: clamp(9px,3vw,22px);
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.packages .lifetime { grid-column: 1 / -1; }
+.packages .trial { align-self: start; }
+.packages :is(h3,.feature-list) { margin: 0; }
+.packages .price { font-size: clamp(18px,5.5vw,34px); line-height: 1.25; }
+.packages .trial-limit {
+  font: 700 clamp(16px,4vw,24px)/1.3 var(--heading);
+  color: var(--accent);
+}
+@media (max-width: 480px) {
+  body[data-page=tt] section:has(.packages) { padding: 10px; }
+  .packages h3 { font-size: 15px; }
+  .packages .feature-list li { font-size: 12px; line-height: 1.4; }
+  .packages .feature-list li::before { margin-right: 4px; }
+  .packages button { padding: 8px 4px; font-size: 12px; }
+}
