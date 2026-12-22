@@ -10,3 +10,56 @@ Serve `frontend/dist/` with a static HTTP server that supports directory indexes
 Publish only `dist/` when sharing a development preview. The audit and admin
 screens require backend integration before production deployment. See
 [TESTING-NOTES.txt](TESTING-NOTES.txt) for the original Fix 10 notes.
+
+## HD account and payment integration
+
+The static build ships only public files. Mount the optional Express 5 router on
+the same HTTPS origin before any SPA fallback. Install dependencies with
+`npm ci` in frontend and apply `server/schema.sql` once to the application
+MariaDB/MySQL database. Use a mysql2/promise pool. Apply your session middleware
+before the router. Give this route its own JSON parser by mounting before any
+global body parser. Set the reverse proxy limit to accommodate 6 MiB of JSON.
+
+```js
+import {mountHD} from './server/routes.mjs';
+
+mountHD(app, {
+  pool,
+  publicOrigin: process.env.PUBLIC_ORIGIN,
+  authenticate: resolveSession,
+  googleLogin: '/auth/google',
+  defaultReferral: process.env.DEFAULT_PAYMENT_REFERRAL,
+  usage: readAccountUsage,
+  monitor: readProcessingCounters
+});
+```
+
+The host supplies these functions and the Google OAuth route. They are not
+included in the static app. Never derive identity, verification flags or roles
+from browser form fields, query parameters or untrusted headers.
+
+- resolveSession(req) returns null or a trusted session with a globally unique
+  stable id, name, disabled flag and role. Admin access requires admin or owner.
+  Checkout requires provider google, emailVerified true and email. Validate the
+  same-origin returnTo path in the OAuth handler and preserve its ref query.
+- readAccountUsage(id) reads the processing ledger. Return plan trial with
+  remaining (0–3) and resetAt (epoch milliseconds, null before first use).
+  Count only successful jobs. Reset the allowance 24 hours after the first
+  successful job. For monthly return processed and expiresAt in epoch ms.
+  For lifetime return processed. Enforcement stays with the processing service.
+- readProcessingCounters('ws' or 'tt') returns online (boolean), processing,
+  today and total (nonnegative integers). Missing data displays as unavailable.
+- Open Admin Profile once per signed-in recipient to generate a referral.
+  Configure the default code for direct traffic if needed. Unknown referral
+  codes never fall back to a different recipient. A profile needs a recipient,
+  WhatsApp digits and a QR before checkout works.
+- Requests start pending. The trusted activation workflow should update
+  hd_requests.status to activated or rejected by request ID in the same
+  transaction as the entitlement decision. Owner revenue sums activated
+  amounts in sen. This integration does not approve receipts or grant plans.
+  Apply your normal access revocation, rate limits, backup encryption and
+  retention policies to the database containing private receipts and images.
+
+Run `HD_TEST_SOCKET=/path/to/test.sock npm test` from frontend against a
+disposable database server with local root access. The suite creates and
+removes a separate test database and skips without a socket.

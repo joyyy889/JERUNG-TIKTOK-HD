@@ -28,3 +28,35 @@ body{--accent:#38bdf8}header{max-width:1320px;border-bottom:1px solid var(--line
 .admin-page .admin-layout{max-width:1600px;grid-template-columns:260px minmax(0,1fr);gap:24px;padding:0 20px}.admin-page #nav{top:calc(var(--admin-header-height,64px) + 16px);max-height:calc(100dvh - var(--admin-header-height,64px) - 32px);margin:16px 0}.admin-page #panel{width:100%;max-width:none;padding:24px 0 32px}.admin-page #panel h1{margin-left:0;font-size:clamp(24px,3vw,38px);letter-spacing:-.7px}.admin-page #nav button{display:flex;align-items:center;gap:10px}.admin-page #nav button svg{flex:none;width:17px;height:17px}.admin-page .admin-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-page .table-scroll{max-width:100%}
 @media(min-width:1200px){.admin-page .admin-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}.admin-page .admin-layout{grid-template-columns:280px minmax(0,1fr)}.admin-page #panel{padding:28px 8px 36px}.admin-page .actions{display:flex;flex-wrap:wrap}.admin-page .actions button{flex:1 1 140px}}
 @media(max-width:900px){.admin-page .admin-layout{display:block;padding:0}.admin-page #nav{top:var(--admin-header-height,64px);max-height:none;margin:0}.admin-page #panel{padding:16px 12px}.admin-page .admin-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.hd-avatar {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #193c4c;
+  border: 1px solid #ffffff4a;
+  color: #9defff;
+  overflow: hidden;
+}
+.hd-avatar img { width: 100%; height: 100%; object-fit: cover; }
+#headerProfile { background: transparent; border: 0; padding: 0; }
+.personal .hd-avatar { width: 88px; height: 88px; font-size: 26px; }
+.personal, #transactions, .setup-note { overflow-wrap: anywhere; }
+.admin-page .personal {
+  background: rgb(9 28 44 / 50%);
+  box-shadow: inset 0 1px #fff3, 0 12px 32px #0003;
+  backdrop-filter: blur(4px);
+}
+.personal input { display: block; width: 100%; min-width: 0; margin: 6px 0 12px; }
+.personal input[type=range] { padding: 0; accent-color: var(--accent); }
+#crop, #qrPreview { display: block; width: min(100%,256px); margin: 16px auto; }
+#crop { border-radius: 50%; touch-action: none; cursor: grab; }
+.setup-note { color: #ffdb8a; }
+#transactions .tile { margin-bottom: 12px; }
+@media (max-width: 520px) {
+  .admin-page header { flex-wrap: wrap; }
+  .admin-page .admin-header-actions { margin-left: auto; }
+}
