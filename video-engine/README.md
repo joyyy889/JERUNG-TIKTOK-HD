@@ -1,15 +1,21 @@
 # JERUNG TIKTOK HD — video engine
 
-## Active JERUNG Method — V2
+## Jerung Method — automatic codec routing
 
-The normal `jerung` request (including the default CLI invocation and explicit V0) uses the current JERUNG Method V2 worker, integrated from the HQ3 R&D branch. It preserves H.264/HEVC video packets and timing and adds shared AAC audio references. Python 3, FFmpeg and FFprobe must be on PATH. The worker currently requires one H.264/HEVC video and one stereo AAC track; unsupported layouts or failed validation are rejected, not silently routed to KilatFrame.
+Omit `--kilatframe` (or leave the JavaScript option undefined) for automatic routing. The engine uses the existing input probe. No frontend selector or GPU is required for these paths.
+
+- H.264/AVC uses Vague Nova V2 with video stream copy.
+- HEVC with one 48 kHz stereo AAC-LC track and no extra streams uses KilatFrame V4 native copy. V4 changes the audio tail. Its container and integrity checks still apply.
+- Other HEVC audio layouts go through the existing Nova checks, including support for 44.1 kHz stereo AAC. Nova requires one H.264/HEVC video and one stereo AAC track. Unsupported input or validation failures stop the job without retrying another engine.
+
+Explicit V0 still forces Nova. Explicit V1–V4 retain their original behavior. Python 3, FFmpeg and FFprobe must be available.
 
 ```bash
 npm --prefix video-engine run optimize -- input.mov output.mp4 --method jerung
 npm --prefix video-engine test
 ```
 
-HDR and Upscale retain their existing encoder settings and KilatFrame V4 finalization. JERUNG Method V2 processing is not applied to those methods. Explicit legacy Jerung `--kilatframe V1` through `V4` remain available for R&D and regression testing only; the older Jerung modes documented below are historical/legacy and do not override the normal V2 route. Passing local validation does not guarantee TikTok HD delivery.
+HDR and Upscale retain their encoder settings and V4 finalization. Passing local validation does not guarantee TikTok HD delivery.
 
 
 This isolated Node.js video engine does not modify the existing `studio-web` frontend.
@@ -70,7 +76,7 @@ compares A/V sync at both ends, and decodes the final file with FFmpeg.
 
 ## Processing modes
 
-Select the processing mode using `JERUNG_ENCODE_MODE`:
+The following legacy profiles do not select the automatic Jerung route. Configure legacy encoding using `JERUNG_ENCODE_MODE`:
 
 - `hq-hevc` (default): H.264 input is encoded to HEVC with libx265 using a closed 30-frame GOP and zero B-frames. HEVC input (SDR or HDR) is stream-copied with packet and decoded-frame verification. Audio is copied in both paths.
 - `remux-first`: preserves the compressed video bitstream using stream-copy/remux. If integrity verification fails, one adaptive x264 fallback is attempted.
@@ -143,19 +149,19 @@ This does not guarantee bypassing TikTok's server-side transcoding. No such guar
 Run the standard HQ1 engine from the repository root with Node.js 20+, FFmpeg and FFprobe on PATH. FFmpeg must include libx265 for the H.264 input path.
 
 ```bash
-npm --prefix video-engine run optimize -- input.mp4 hq1-v0.mp4
+npm --prefix video-engine run optimize -- input.mp4 hq1-v0.mp4 --kilatframe V0
 npm --prefix video-engine run optimize -- input.mp4 hq1-v4.mp4 --kilatframe V4
 npm --prefix video-engine test
 ```
 
-An explicit `--kilatframe V1` through `V4` enables the experimental patch after the HQ1 core succeeds. V0 is the default. HDR and resize always use V4. V1 through V3 are available with the HQ HEVC profile.
+An explicit `--kilatframe V1` through `V4` enables the experimental patch after the HQ1 core succeeds. Omitting the variant selects automatic routing. HDR and resize always use V4. V1 through V3 are available with the HQ HEVC profile.
 
 - H.264 uses the existing adaptive HEVC bitrate, a closed GOP of up to 30 frames and zero B-frames. When packet timestamps establish integer CFR, the MP4 track timescale is set to that FPS. Other input timing uses the existing muxer selection.
 - HEVC uses strict stream copy. The engine verifies per-track packet bytes and timestamps, codec configuration, signaled color and Dolby Vision information, and decoded video frames. FFmpeg is explicitly instructed to write Dolby Vision configuration when present. Unsupported or changed input is rejected. This path supports one video track and rejects dual-layer layouts with multiple video tracks.
 
 | Variant | Structure |
 | --- | --- |
-| V0 | Unpatched HQ1 core output |
+| V0 | Vague Nova V2 (explicit override) |
 | V1 | Duplicate the visible MOOV in a FREE box of size `MOOV_size + 20` |
 | V2 | Append a 68-byte MDAT containing four 15-byte AAC-LC silence access units. The active sample table still uses the original audio. |
 | V3 | Apply V1 and V2. Position the primary media so its chunk offsets shift by `2 × MOOV_size + 64`. |

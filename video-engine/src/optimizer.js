@@ -400,9 +400,11 @@ async function optimizeHevc(input, output, before, referenceMode = false) {
   };
 }
 
-export async function optimizeVideo(input, output, { method = 'jerung', resolution, kilatframe = 'V0' } = {}) {
+export async function optimizeVideo(input, output, { method = 'jerung', resolution, kilatframe: requestedVariant } = {}) {
   if (!['jerung', 'hdr', 'resize'].includes(method)) throw new Error(`Unknown processing method: ${method}`);
-  if (!variants.includes(kilatframe)) throw new Error('Choose a KilatFrame variant from V0 to V4');
+  const automatic = requestedVariant === undefined;
+  let kilatframe = requestedVariant ?? 'V0';
+  if (requestedVariant === null || !variants.includes(kilatframe)) throw new Error('Choose a KilatFrame variant from V0 to V4');
   if (method === 'jerung' && kilatframe !== 'V0' && ENCODE_MODE !== 'hq-hevc') {
     throw new Error('KilatFrame requires the HQ HEVC profile');
   }
@@ -422,6 +424,15 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
 
   const before = await probe(inputPath);
   if (!primaryVideo(before)) throw new Error('Input contains no video stream');
+  // Use the existing probe. V4 native copy has a stricter audio contract than Nova.
+  if (automatic && method === 'jerung' && primaryVideo(before).codec_name === 'hevc') {
+    const [audio] = audioStreams(before);
+    if (before.streams.length === 2 && audio?.codec_name === 'aac' && audio.profile === 'LC' &&
+        Number(audio.sample_rate) === 48000 && audio.channels === 2 && audio.channel_layout === 'stereo' &&
+        !(Number(audio.nb_frames) <= 4)) {
+      kilatframe = 'V4';
+    }
+  }
   const tempDir = await mkdtemp(path.join(path.dirname(outputPath), '.jerung-'));
   const tempPath = path.join(tempDir, 'output.mp4');
 
@@ -465,9 +476,6 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
         output: outputPath, outputBytes, properties, patch, integrity };
     }
 
-    // Jerung Method: use the locked Nova V2 formula for normal requests.
-    // Explicit legacy KilatFrame variants remain available only for regression/R&D.
-    // HDR and resize return above, before this route, with their original V4 path.
     if (method === 'jerung' && kilatframe === 'V0') {
       const worker = fileURLToPath(new URL('./vague_nova.py', import.meta.url));
       const { stdout } = await run(process.env.PYTHON_PATH || 'python3', [worker, inputPath, tempPath]);
@@ -499,7 +507,7 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
       };
     }
 
-    if (ENCODE_MODE === 'hq-hevc') {
+    if (ENCODE_MODE === 'hq-hevc' || (automatic && kilatframe === 'V4')) {
       const referenceMode = kilatframe === 'V4';
       const native = referenceMode && primaryVideo(before).codec_name === 'hevc';
       const result = native ? {mode:'hq-hevc-native-copy',sourceVideoCodec:'hevc',outputVideoCodec:'hevc',settings:null} :
@@ -521,7 +529,7 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
       }
       const outputBytes = (await stat(publishPath)).size;
       await rename(publishPath, outputPath);
-      return { success: true, output: outputPath, inputBytes: inputStat.size, outputBytes, ...result, patch,
+      return { success: true, method, output: outputPath, inputBytes: inputStat.size, outputBytes, ...result, patch,
         ...(comparison ? { comparison } : {}) };
     }
 
