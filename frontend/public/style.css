@@ -418,3 +418,21 @@ body[data-page=tt] .grid.packages {
 .tt-links h3 { margin: 0 0 6px; font-size: clamp(13px,3vw,17px); }
 .tt-links a { display: block; }
 .tt-links span { color: var(--accent); font-weight: 700; font-size: 14px; }
+
+.why-hd p { margin-bottom: 0; color: #d5e7ee; }
+#app #liveMonitor { padding: clamp(12px, 3vw, 20px); }
+#liveMonitor h2 { margin: 0; font-size: 16px; }
+#liveMonitor .stats {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  border-top: 1px solid #ffffff26;
+  margin-top: 12px;
+  padding-top: 12px;
+  text-align: center;
+}
+.stats > div + div { border-left: 1px solid #ffffff26; }
+.stats strong { display: block; color: var(--accent); font: 700 clamp(17px,4vw,25px) var(--heading); }
+.stats small { display: block; padding: 0 4px; font-size: clamp(11px,2vw,13px); }
+.stats, #customerSlot, #payForm { overflow-wrap: anywhere; }
+#usage { margin-top: 12px; font-variant-numeric: tabular-nums; }
+#payForm input[readonly] { color: #c8d6df; }

@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
+import {once} from 'node:events';
+import mysql from 'mysql2/promise';
+import express from 'express';
+import sharp from 'sharp';
+import {mountHD} from '../server/routes.mjs';
+
+const socketPath = process.env.HD_TEST_SOCKET;
+test('HD accounts, image persistence, referral routing and server permissions',{skip:!socketPath},async t=>{
+  const database = 'hd_test_'+randomUUID().replaceAll('-','');
+  const admin = await mysql.createConnection({socketPath,user:'root'});
+  await admin.query('CREATE DATABASE '+database);
+  const pool = mysql.createPool({socketPath,user:'root',database,multipleStatements:true});
+  const app = express();
+  const server = app.listen(0,'127.0.0.1');
+  t.after(async()=>{
+    server.close();
+    await pool.end();
+    await admin.query('DROP DATABASE '+database);
+    await admin.end();
+  });
+  await once(server,'listening');
+  const origin = 'http://127.0.0.1:'+server.address().port;
+  await pool.query(await readFile(new URL('../server/schema.sql',import.meta.url),'utf8'));
+  const actors = {
+    a:{id:'a',role:'admin'},b:{id:'b',role:'admin'},owner:{id:'o',role:'owner'},
+    user:{id:'u',provider:'google',emailVerified:true,email:'verified@example.org'},
+    blocked:{id:'d',role:'owner',disabled:true}
+  };
+  mountHD(app,{publicOrigin:origin,pool,authenticate:req=>actors[req.get('actor')],
+    usage:()=>({plan:'trial',remaining:2,resetAt:Date.now()+60000}),
+    monitor:service=>service==='ws'?{online:true,processing:2,today:7,total:45}:null});
+  const request = (actor,path,body,source=origin)=>fetch(origin+'/api/hd/'+path,{
+    headers:{actor,origin:source,'Content-Type':'application/json'},
+    ...(body?{method:'POST',body:JSON.stringify(body)}:{})
+  });
+  async function json(...args) {
+    const response = await request(...args);
+    assert.ok(response.ok, args[1]+' '+response.status);
+    return response.json();
+  }
+  const jpeg = await sharp({create:{width:800,height:800,channels:3,background:'#123456'}}).jpeg().toBuffer();
+  const image = 'data:image/jpeg;base64,'+jpeg.toString('base64');
+  assert.equal((await json('user','account')).usage.remaining,2);
+  assert.equal((await json('user','monitor/ws')).total,45);
+  assert.equal((await request('user','monitor/tt')).status,503);
+  assert.equal((await request('user','admin/profile')).status,403);
+  assert.equal((await request('blocked','admin/requests')).status,403);
+  const a = await json('a','admin/profile');
+  const b = await json('b','admin/profile');
+  assert.notEqual(a.referral,b.referral);
+  const ref = '?ref='+a.referral;
+  assert.equal((await request('user','recipient'+ref)).status,404);
+  assert.equal((await request('a','admin/avatar',{avatar:image},'https://invalid.example')).status,403);
+  assert.equal((await request('a','admin/avatar',{avatar:'broken'})).status,400);
+  await json('a','admin/avatar',{avatar:image});
+  const {avatar} = await json('a','admin/profile');
+  assert.equal((await sharp(Buffer.from(avatar.slice(23),'base64')).metadata()).width,512);
+  assert.equal((await json('b','admin/profile')).avatar,null);
+  assert.equal((await json('a','admin/avatar',{avatar:null})).avatar,null);
+  const details = {recipient:'Receiver A',whatsapp:'0123456789',qr:image};
+  await json('a','admin/profile',details);
+  const {revision,recipient} = await json('user','recipient'+ref);
+  assert.equal(recipient,details.recipient);
+  const input = {plan:'Monthly',fullName:'Customer',whatsapp:'0123456789',receipt:image,revision,
+    email:'fake@example.org',admin_id:'b',amount_sen:1};
+  assert.equal((await request('a','requests'+ref,input)).status,401);
+  assert.equal((await request('user','requests'+ref,{...input,whatsapp:'+60123456789'})).status,400);
+  const {id} = await json('user','requests'+ref,input);
+  await json('a','admin/profile',details);
+  assert.equal((await request('user','requests'+ref,input)).status,409);
+  const mine = await json('a','admin/requests');
+  assert.equal(mine.rows[0].email,actors.user.email);
+  assert.equal(mine.rows[0].amount_sen,1990);
+  assert.equal(mine.revenue,undefined);
+  assert.equal((await json('b','admin/requests?admin_id=a')).rows.length,0);
+  const receipt = 'admin/requests/'+id+'/receipt';
+  assert.equal((await request('b',receipt)).status,404);
+  assert.equal((await request('owner',receipt)).status,200);
+  assert.equal((await json('owner','admin/requests')).revenue,0);
+  await pool.execute("UPDATE hd_requests SET status='activated' WHERE id=?",[id]);
+  assert.equal((await json('owner','admin/requests')).revenue,1990);
+});
