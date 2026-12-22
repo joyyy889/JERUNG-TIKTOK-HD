@@ -332,3 +332,89 @@ body[data-page=tt] .grid.packages {
   .packages .feature-list li::before { margin-right: 4px; }
   .packages button { padding: 8px 4px; font-size: 12px; }
 }
+
+.jh-hero h1 {
+  margin: 8px 0;
+  font-size: clamp(30px, 6vw, 52px);
+  letter-spacing: -.045em;
+}
+.comparison {
+  max-width: min(380px, 43svh);
+  margin: 16px auto 24px;
+  text-align: center;
+}
+.comparison figcaption {
+  margin-bottom: 9px;
+  font: 700 13px/1.4 var(--heading);
+}
+.wipe {
+  --split: 50%;
+  position: relative;
+  aspect-ratio: 9/16;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #05131c;
+  box-shadow: 0 12px 32px #0004;
+}
+.wipe video, .wipe input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  object-fit: cover;
+}
+.wipe #before { clip-path: inset(0 calc(100% - var(--split)) 0 0); }
+.wipe input { cursor: ew-resize; opacity: 0; touch-action: pan-y; }
+.wipe:has(input:focus-visible) { outline: 3px solid var(--accent); }
+.divider {
+  position: absolute;
+  inset: 0 auto 0 var(--split);
+  width: 2px;
+  background: white;
+  box-shadow: 0 0 5px #0008;
+}
+.divider span {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 36px;
+  border: 1px solid #fffa;
+  border-radius: 50%;
+  background: #06111ec9;
+  font: 700 20px/34px system-ui;
+}
+.wipe-label, .wipe-controls button {
+  background: #041320c9;
+  border: 1px solid #ffffff45;
+  border-radius: 30px;
+}
+.wipe-label {
+  position: absolute;
+  top: 12px;
+  left: 10px;
+  padding: 4px 9px;
+  font: 700 11px/1.5 var(--heading);
+}
+.wipe-label.hd { left: auto; right: 10px; color: var(--accent); }
+.wipe-controls { position: absolute; bottom: 12px; right: 12px; display: flex; gap: 6px; }
+.wipe-controls button { padding: 0; min-height: 36px; width: 36px; font-size: 16px; }
+#app .engine-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  padding: 11px 12px;
+}
+.engine-line h2 { margin: 0; font-size: clamp(12px,3vw,15px); }
+.engine-line small { font-size: clamp(10px,2.6vw,13px); }
+.method-hint { display: block; margin-top: 12px; line-height: 1.5; color: #c7dbe7; }
+.tt-links { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.tt-links section { padding: clamp(10px,3vw,20px); }
+.tt-links h3 { margin: 0 0 6px; font-size: clamp(13px,3vw,17px); }
+.tt-links a { display: block; }
+.tt-links span { color: var(--accent); font-weight: 700; font-size: 14px; }
