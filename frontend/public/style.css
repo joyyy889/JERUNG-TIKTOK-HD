@@ -468,3 +468,42 @@ body[data-page=tt] .packages > .membership-card:not(.lifetime) > button {margin:
  body[data-page=tt] .packages > .membership-card:not(.lifetime) > .feature-list {align-self:start}
  body[data-page=tt] .packages > .membership-card:not(.lifetime) > button {margin:0;align-self:stretch}
 }
+
+.files-tip { font-size: 13px; line-height: 1.55; margin: 10px 0 16px; color: #dceef8; }
+.files-tip strong, #results strong { color: #65e1ff; }
+#uploadPanel label.audit-upload { border: 1px dashed #65e1ff99; }
+label.audit-upload strong {
+  padding: 9px 22px;
+  border-radius: 24px;
+  background: linear-gradient(115deg,#aff4ff,#4de6ff);
+  color: #03202a;
+  font: 700 14px Poppins,system-ui,sans-serif;
+}
+#uploadPanel:has(#videoFile:focus-visible) label.audit-upload { outline: 2px solid var(--accent); }
+#app [aria-busy=true].primary { opacity: 1; }
+.job-spinner {
+  display: inline-block;
+  vertical-align: middle;
+  width: 20px;
+  height: 20px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: hd-spin .75s linear infinite;
+}
+@keyframes hd-spin { to { transform: rotate(360deg); } }
+#jobPanel progress { width: 100%; accent-color: var(--accent); }
+#jobOutput .btn { display: block; }
+#results { overflow-wrap: anywhere; }
+.post-summary { display: flex; align-items: flex-start; gap: 14px; }
+.post-summary img { width: clamp(76px,24vw,150px); aspect-ratio: 9/16; object-fit: cover; border-radius: 14px; }
+.post-summary > div { min-width: 0; }
+.post-summary h3 { margin: 0; }
+.post-summary p { margin: 6px 0; white-space: pre-wrap; }
+.checker-stats, .checker-specs { display: grid; gap: clamp(5px,1.3vw,12px); margin-top: 14px; text-align: center; }
+.checker-stats { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.checker-specs { grid-template-columns: repeat(4,minmax(0,1fr)); }
+#results .tile { padding: 12px 4px; display: flex; flex-direction: column; justify-content: space-between; }
+#results small { font-size: clamp(11px,2.6vw,13px); }
+#results strong { font-size: clamp(13px,3vw,18px); }
+@media(max-width:600px) { .checker-specs { grid-template-columns: repeat(2,minmax(0,1fr)); } }

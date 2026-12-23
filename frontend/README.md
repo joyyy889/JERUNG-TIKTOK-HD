@@ -5,7 +5,7 @@ Serve `frontend/dist/` with a static HTTP server that supports directory indexes
 
 - `/` opens the landing page.
 - `/joyniky/` opens the admin preview.
-- `/?audit=1` enables the simulated processing workflow.
+- `/?audit=1` enables the local audit controls.
 
 Publish only `dist/` when sharing a development preview. The audit and admin
 screens require backend integration before production deployment. See
@@ -63,3 +63,27 @@ from browser form fields, query parameters or untrusted headers.
 Run `HD_TEST_SOCKET=/path/to/test.sock npm test` from frontend against a
 disposable database server with local root access. The suite creates and
 removes a separate test database and skips without a socket.
+
+## TikTok Checker and adaptive uploads
+
+The existing HD router exposes POST /api/hd/checker for public TikTok URLs.
+It calls TikWM and runs local FFprobe on the returned playback file. Install
+FFprobe on PATH, allow outbound HTTPS to TikWM and its media CDN, and apply
+rate limits at the reverse proxy. The checker limits media to 256 MiB per
+request and three concurrent checks per process. If the stream is unavailable,
+the interface retains the post details without guessing the technical fields.
+Engagement is (likes + comments + shares) / views × 100.
+
+To enable production processing, pass an async processVideo function to mountHD.
+The host supplies this adapter because the repository has no deployed worker,
+quota ledger or download service. It receives userId, plan, method (jerung, hdr
+or resolution), target, format, size in bytes, input (Node readable stream),
+signal and onProgress. Validate uploaded content, enforce entitlements and
+reserve usage atomically in the worker. Report measured processing percentages
+only when available. Resolve with {download: '/private/path'} once the
+authenticated same-origin download is ready. Reject failures and respect aborts.
+
+Allow streamed octet-stream bodies up to 1,000,000,000 bytes on /api/hd/process
+only. Keep response buffering off for live progress and configure a timeout
+appropriate to the worker. With no adapter the production button remains
+disabled. The opt-in audit screen never uploads files or creates downloads.

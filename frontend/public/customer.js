@@ -61,6 +61,7 @@ function connectHD() {
     customer = result;
     clockOffset = result?.now ? result.now-Date.now() : 0;
     slot.innerHTML = customerView();
+    updateUpload();
     const login = slot.querySelector('.google-button');
     if (login && result?.login) {
       const url = new URL(result.login,location.origin);

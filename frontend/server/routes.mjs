@@ -1,3 +1,5 @@
+import {checker} from './checker.mjs';
+import {processingRoute} from './processing.mjs';
 import express from 'express';
 import sharp from 'sharp';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -20,16 +22,17 @@ async function image(value, size) {
   } catch { invalid(); }
 }
 
-export function mountHD(app, {pool, publicOrigin, authenticate, usage, monitor, defaultReferral, googleLogin}) {
+export function mountHD(app, {pool, publicOrigin, authenticate, usage, monitor, defaultReferral, googleLogin, processVideo}) {
   const api = express.Router();
   const origin = new URL(publicOrigin).origin;
   const query = async (sql, args=[]) => (await pool.execute(sql,args))[0];
   api.use((req,res,next) => {
     res.set('Cache-Control','private, no-store');
-    if (req.method === 'POST' && (req.get('origin') !== origin || !req.is('application/json')))
+    if (req.method === 'POST' && (req.get('origin') !== origin || !(req.path==='/process' ? req.is('application/octet-stream') : req.is('application/json'))))
       return res.sendStatus(403);
     next();
   });
+  api.post('/checker',express.json({limit:'8kb'}),checker);
   api.get('/monitor/:service', async (req,res) => {
     const service = req.params.service;
     if (!['ws','tt'].includes(service)) return res.sendStatus(404);
@@ -49,7 +52,7 @@ export function mountHD(app, {pool, publicOrigin, authenticate, usage, monitor, 
   api.get('/account', async (req,res) => {
     if (!google(req.hd)) return res.json({login:googleLogin || null});
     const data = await usage?.(req.hd.id);
-    const result = {email:req.hd.email, now:Date.now()};
+    const result = {email:req.hd.email, now:Date.now(),processing:typeof processVideo==='function'};
     if (data && ['trial','monthly','lifetime'].includes(data.plan)) {
       const {plan,remaining,resetAt,processed,expiresAt} = data;
       if (plan === 'trial' && Number.isInteger(remaining) && remaining >= 0 && remaining <= 3 &&
@@ -64,6 +67,7 @@ export function mountHD(app, {pool, publicOrigin, authenticate, usage, monitor, 
   });
   const parse = express.json({limit:'6mb'});
   const customer = (req,res,next) => google(req.hd) ? next() : res.sendStatus(401);
+  api.post('/process',customer,processingRoute(usage,processVideo));
   function ref(req) {
     const code = req.query.ref ?? defaultReferral;
     if (typeof code !== 'string' || !/^[a-f0-9]{32}$/.test(code)) invalid();
