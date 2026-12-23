@@ -41,10 +41,25 @@ function methodHint() {
 
 function tiktokCards() {
   return `<div class="tt-links">
-    <section><h3>${tr('Watch Tutorial','Tonton Tutorial')}</h3><small>${tr('Coming Soon','Akan Datang')}</small></section>
-    <section><a href="https://www.tiktok.com/@jerunghd" target="_blank" rel="noopener noreferrer">
-      <h3>${tr('Business TikTok','TikTok Bisnes')}</h3><span>@jerunghd ↗</span>
-    </a></section>
+    <section>
+      <div class="tt-resource">
+        <div class="tt-poster" aria-hidden="true"><img src="assets/tt-guide.jpg" alt="" width="144" height="256" loading="lazy"><i></i></div>
+        <div><h3>${tr('Watch Tutorial','Tonton Tutorial')}</h3>
+          <p>${tr('How to use JERUNG HD, step by step','step by step cara guna JERUNG HD')}</p>
+          <small>${tr('Coming Soon','Akan Datang')}</small>
+        </div>
+      </div>
+    </section>
+    <section>
+      <a class="tt-resource" href="https://www.tiktok.com/@jerunghd" target="_blank" rel="noopener noreferrer">
+        <svg aria-hidden="true" class="tt-brand" height="32" viewBox="0 0 32 32" width="32"><rect fill="#050609" height="32" rx="8" width="32"></rect><g fill="none" stroke-width="3.5"><path d="M18 5v17a5 5 0 1 1-5-5M18 5q1 7 9 8" stroke="#25f4ee" transform="translate(-1 1)"></path><path d="M18 5v17a5 5 0 1 1-5-5M18 5q1 7 9 8" stroke="#fe2c55" transform="translate(1 -1)"></path><path d="M18 5v17a5 5 0 1 1-5-5M18 5q1 7 9 8" stroke="white"></path></g></svg>
+        <div><h3>${tr('Business TikTok','TikTok Bisnes')}</h3>
+          <p>${tr('Results with JERUNG HD on TT and WS','hasil guna JERUNG HD di TT dan WS')}</p>
+          <small>@jerunghd</small>
+        </div>
+        <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 19 19 5M6 5h13v13"/></svg>
+      </a>
+    </section>
   </div>`;
 }
 const wsPackages = {
