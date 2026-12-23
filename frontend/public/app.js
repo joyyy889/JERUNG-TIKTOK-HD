@@ -87,13 +87,6 @@ document.addEventListener('click', event => {
   iosGuide.querySelector('button').setAttribute('aria-label', tr('Close tutorial','Tutup tutorial'));
   iosGuide.showModal();
   audioState();
-  // Keep the current tutorial available while the new asset rolls out.
-  iosVideo.onerror = android ? () => {
-    iosVideo.onerror = null;
-    if (!iosGuide.open) return;
-    iosVideo.src = 'assets/jerung-android.mp4';
-    iosVideo.play().catch(() => {});
-  } : null;
   iosVideo.src = android ? 'assets/JERUNG_HD_Tutorial_Android_v3_Web.mp4' : 'assets/jerung-ios.mp4';
   iosVideo.play().catch(() => {}); // Native controls remain usable if autoplay is blocked.
 });
@@ -102,7 +95,6 @@ iosGuide.addEventListener('click', event => {
 });
 iosGuide.addEventListener('close', () => {
   if (iosGuide.open) return;
-  iosVideo.onerror = null;
   iosVideo.pause();
   iosVideo.removeAttribute('src');
   iosVideo.load();
