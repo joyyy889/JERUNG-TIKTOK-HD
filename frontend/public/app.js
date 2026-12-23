@@ -87,7 +87,14 @@ document.addEventListener('click', event => {
   iosGuide.querySelector('button').setAttribute('aria-label', tr('Close tutorial','Tutup tutorial'));
   iosGuide.showModal();
   audioState();
-  iosVideo.src = android ? 'assets/jerung-android.mp4' : 'assets/jerung-ios.mp4';
+  // Keep the current tutorial available while the new asset rolls out.
+  iosVideo.onerror = android ? () => {
+    iosVideo.onerror = null;
+    if (!iosGuide.open) return;
+    iosVideo.src = 'assets/jerung-android.mp4';
+    iosVideo.play().catch(() => {});
+  } : null;
+  iosVideo.src = android ? 'assets/JERUNG_HD_Tutorial_Android_v3_Web.mp4' : 'assets/jerung-ios.mp4';
   iosVideo.play().catch(() => {}); // Native controls remain usable if autoplay is blocked.
 });
 iosGuide.addEventListener('click', event => {
@@ -95,6 +102,7 @@ iosGuide.addEventListener('click', event => {
 });
 iosGuide.addEventListener('close', () => {
   if (iosGuide.open) return;
+  iosVideo.onerror = null;
   iosVideo.pause();
   iosVideo.removeAttribute('src');
   iosVideo.load();
@@ -103,26 +111,32 @@ iosGuide.addEventListener('close', () => {
 window.addEventListener('pagehide', () => iosGuide.close());
 
 function how() {
-  const steps = [
+  const android = device === 'Android';
+  const steps = android ? [
+    tr('Open the JERUNG HD chat.', 'Buka chat JERUNG HD.'),
+    tr('Send the video as a Document.', 'Hantar video sebagai Dokumen.'),
+    tr('Make sure Media Auto-Download is turned off.', 'Pastikan Media Auto-Download dimatikan.'),
+    tr('Wait for the video from the bot.', 'Tunggu video daripada bot.'),
+    tr('Start downloading, then tap Cancel after a small portion downloads.', 'Download sedikit, kemudian tekan Cancel.'),
+    tr('Press and hold the video, then select Forward → My Status.', 'Tekan dan tahan video, pilih Forward → My Status.'),
+    tr('Add a caption if you like, then send.', 'Tambah caption jika mahu dan hantar.')
+  ] : [
     tr('Open JERUNG HD on WhatsApp.', 'Buka JERUNG HD di WhatsApp.'),
     tr('Send video as Document.', 'Hantar video sebagai Dokumen.'),
-    tr('Wait for processing to complete.', 'Tunggu pemprosesan selesai.')
+    tr('Wait for processing to complete.', 'Tunggu pemprosesan selesai.'),
+    tr('Forward directly to WhatsApp Status.', 'Forward terus ke WhatsApp Status.'),
+    tr('Add a caption and post.', 'Masukkan caption dan post.')
   ];
-  if (device === 'Android') {
-    steps.push(
-      tr('Log in to WhatsApp Web.', 'Log masuk ke WhatsApp Web.'),
-      tr('Forward the processed video directly to WhatsApp Status via WhatsApp Web.', 'Majukan video yang telah diproses terus ke WhatsApp Status melalui WhatsApp Web.')
-    );
-  } else {
-    steps.push(tr('Forward directly to WhatsApp Status.', 'Forward terus ke WhatsApp Status.'));
-  }
-  steps.push(tr('Add a caption and post.', 'Masukkan caption dan post.'));
   const packageLimits = Object.values(wsPackages)
     .map(({label, max}) => `${tr(...label)} ${max} MB`).join(' · ');
   return sec(tr('How It Works', 'Cara Penggunaan'), `
     <div class="grid">${btn('iOS','device:iOS',device==='iOS'?'active':'')}${btn('Android','device:Android',device==='Android'?'active':'')}</div>
     <ol>${steps.map(step => `<li>${step}</li>`).join('')}</ol>
-    <div class="tile">${tr('Do not save to Gallery, re-edit, add music or mention/tag people.','Jangan simpan ke Galeri, edit semula, tambah lagu atau mention/tag individu.')}${device==='Android'?'<br>'+tr('Do not complete the download.','Jangan muat turun sehingga habis.'):''}</div>
+    ${android ? `<p><strong>${tr('Videos over 100 MB','Video melebihi 100 MB')}</strong> · ${tr(
+      'For smoother playback for viewers, we recommend using WhatsApp Web to forward the video directly to My Status.',
+      'Untuk tontonan yang lebih lancar, kami syorkan anda menggunakan WhatsApp Web untuk forward video terus ke My Status.'
+    )}</p>` : ''}
+    <div class="tile">${tr('Do not save to Gallery, re-edit, add music or mention/tag people.','Jangan simpan ke Galeri, edit semula, tambah lagu atau mention/tag individu.')}${android?'<br>'+tr('Do not complete the download.','Jangan muat turun sehingga habis.'):''}</div>
     <button type="button" id="watch-${device.toLowerCase()}" class="btn wide" aria-haspopup="dialog" aria-controls="ios-guide">${tr('Watch Tutorial','Tonton Tutorial')}</button>
     <p class="ws-guide-limits muted">${tr('Package limits per video', 'Had setiap video mengikut pakej')} · ${packageLimits}</p>
   `, 'how');
