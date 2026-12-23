@@ -318,7 +318,7 @@ body[data-page=tt] .grid.packages {
   overflow-wrap: anywhere;
 }
 .packages .lifetime { grid-column: 1 / -1; }
-.packages .trial { align-self: start; }
+.packages .trial { align-self: stretch; }
 .packages :is(h3,.feature-list) { margin: 0; }
 .packages .price { font-size: clamp(18px,5.5vw,34px); line-height: 1.25; }
 .packages .trial-limit {
@@ -436,3 +436,18 @@ body[data-page=tt] .grid.packages {
 .stats, #customerSlot, #payForm { overflow-wrap: anywhere; }
 #usage { margin-top: 12px; font-variant-numeric: tabular-nums; }
 #payForm input[readonly] { color: #c8d6df; }
+
+body[data-page=tt] .packages > .membership-card:not(.lifetime) {
+  display:flex; flex-direction:column; align-self:stretch; min-width:0;
+}
+body[data-page=tt] .packages > .membership-card:not(.lifetime) > button {margin: auto 0 0; width:100%}
+@supports (grid-template-rows:subgrid) {
+ body[data-page=tt] .grid.packages {grid-template-rows:auto auto auto auto auto auto;row-gap:10px}
+ body[data-page=tt] .packages > .membership-card:not(.lifetime) {
+  display:grid;grid-row:1 / 6;grid-template-rows:subgrid;grid-template-columns:minmax(0,1fr);row-gap:8px;
+ }
+ body[data-page=tt] .packages .trial-limit {grid-row:2 / 4;align-self:end}
+ body[data-page=tt] .packages > .membership-card:not(.lifetime) > :is(s,.price){align-self:end}
+ body[data-page=tt] .packages > .membership-card:not(.lifetime) > .feature-list {align-self:start}
+ body[data-page=tt] .packages > .membership-card:not(.lifetime) > button {margin:0;align-self:stretch}
+}

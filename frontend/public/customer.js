@@ -2,20 +2,20 @@ const referral = new URLSearchParams(location.search).get('ref');
 const refQuery = referral === null ? '' : '?ref='+encodeURIComponent(referral);
 let customer, clockOffset = 0, monitorTimer, accountTimer, submitting = false;
 function whyHD(service) {
-  const message = service === 'ws'
-    ? tr('WhatsApp compresses Status videos to save data. Fine details and small text can soften. JERUNG HD prepares your original file for Status, preserving resolution and detail where possible and avoiding extra compression before upload.',
-         'WhatsApp memampatkan video Status untuk menjimatkan data. Butiran halus dan teks kecil boleh menjadi kabur. JERUNG HD menyediakan fail asal untuk Status sambil mengekalkan resolusi dan perincian asal jika boleh serta mengelakkan pemampatan tambahan sebelum muat naik.')
-    : tr('TikTok re-encodes uploads for different connection speeds. Repeated exports can blur textures and fast motion. JERUNG HD keeps the original resolution and detail on compatible files by copying video streams without another compression pass.',
-         'TikTok mengekod semula video untuk kelajuan internet yang berbeza. Eksport berulang boleh mengaburkan tekstur dan gerakan pantas. JERUNG HD mengekalkan resolusi dan perincian asal fail yang serasi dengan menyalin strim video tanpa pemampatan tambahan.');
-  return `<section class="why-hd"><h2>${tr('Why JERUNG HD?','Kenapa JERUNG HD?')}</h2><p>${message}</p></section>`;
+  const w=service==='ws';
+  return `<section class="why-hd"><h2>Why JERUNG HD?</h2>
+  <h3>${w?tr('Clear in your gallery, blurry on Status?','Galeri jelas, status pecah?'):tr('Shot in 4K, still blurry?','Dah rakam 4K, masih blur?')}</h3>
+  <p>${w?tr('WhatsApp can compress a video to under 10 MB, softening fine details on Status.','WhatsApp boleh compress video asal hingga bawah 10 MB. Video yang cantik pun boleh jadi kabur dan pecah bila upload ke status.'):tr('TikTok transcodes uploads for playback. Compression can reduce sharpness.','TikTok akan transcode (compress) video asal bila upload. Video pun boleh jadi kabur dan pecah.')}</p>
+  <strong>${tr('How does Jerung HD help?','Apa yang Jerung HD boleh bantu?')}</strong>
+  <div>${tr('Preserve original resolution','Kekalkan resolusi asal')}</div><div>${tr('Retain fine details','Kekalkan detail asal')}</div><div>${tr('Avoid extra compression','Elakkan compression tambahan')}</div>
+  <small>${tr('For compatible files. Platforms may still compress uploads.','Untuk video yang serasi. Platform masih boleh memampatkan video.')}</small></section>`
 }
-
 function liveMonitor(data) {
   const status = !data ? tr('Unavailable','Tidak tersedia') : data.online ? tr('Online','Dalam talian') : tr('Offline','Luar talian');
   const labels = [tr('Processing now','Sedang diproses'),tr('Processed today','Diproses hari ini'),tr('Total processed','Jumlah diproses')];
   return `<section id="liveMonitor">
-    <div class="row"><h2>${tr('Live monitor','Monitor langsung')}</h2><small>${status}</small></div>
-    <div class="stats">${['processing','today','total'].map((key,i)=>`<div><strong>${data?.[key]?.toLocaleString() ?? '—'}</strong><small>${labels[i]}</small></div>`).join('')}</div>
+    <div class="row"><h2>${page==='ws'?tr('Bot status','Status Bot'):tr('Engine status','Status Enjin')}</h2><small>${page==='ws'?'Lifetime · Trial · ':''}${status}</small></div>
+    <div class="stats">${['processing','today','total'].map((key,i)=>`<div><strong>${data?.[key]?.toLocaleString() ?? (auditMode ? '0' : '—')}</strong><small>${labels[i]}</small></div>`).join('')}</div>
   </section>`;
 }
 
@@ -45,11 +45,11 @@ function connectHD() {
   let panel = $('liveMonitor');
   async function poll() {
     if (!panel.isConnected) return;
-    const data = await hdAPI('monitor/'+service).catch(()=>null);
+    const data = auditMode ? null : await hdAPI('monitor/'+service).catch(()=>null);
     if (!panel.isConnected) return;
     panel.outerHTML = liveMonitor(data);
     panel = $('liveMonitor');
-    monitorTimer = setTimeout(poll,15000);
+    if (!auditMode) monitorTimer = setTimeout(poll,15000);
   }
   poll();
   if (service !== 'tt' || auditMode) return;
@@ -86,7 +86,7 @@ setInterval(()=>{
   }
 },1000);
 function auditUsage() {
-  return {plan:auditPackage,remaining:3-auditUsed,processed:auditSuccess,resetAt:auditFirst ? auditFirst+86400000 : null};
+  return {plan:auditPackage,remaining:3-auditUsed,processed:auditSuccess,expiresAt:auditPackage==='monthly'?Date.now()+30*86400000:null,resetAt:auditFirst ? auditFirst+86400000 : null};
 }
 
 async function payment(scroll=false) {
@@ -96,7 +96,7 @@ async function payment(scroll=false) {
     <form id="payForm"><div id="recipient"></div>
     <label>${tr('Google email','Emel Google')}<input type="email" id="payEmail" readonly></label>
     <label>${tr('Full name','Nama penuh')}<input id="payName" required maxlength="120" autocomplete="name" value="${esc(paymentName)}"></label>
-    <label>WhatsApp<input type="tel" id="payPhone" inputmode="numeric" pattern="[0-9]{8,15}" required placeholder="01XXXXXXXX" value="${esc(paymentPhone)}"></label>
+    <label>WhatsApp<input type="tel" id="payPhone" inputmode="numeric" pattern="[0-9]{8,15}" required value="${esc(paymentPhone)}"></label>
     <label>${tr('Payment receipt','Bukti pembayaran')}<input id="receipt" type="file" accept="image/*"></label>
     <p id="receiptName">${esc(paymentReceipt?.name || '')}</p>
     <button class="primary wide" disabled>${tr('Submit payment','Hantar bayaran')}</button>

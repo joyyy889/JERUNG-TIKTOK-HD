@@ -1,0 +1,60 @@
+body[data-look="7"]{--ice:#65e1ff;--mint:#62f5b6;--r:28px;--br:20px;--edge:#cbf6ff52;--sea:radial-gradient(ellipse at 74% -9%,#36b7db,transparent 49%),radial-gradient(ellipse at -10% 72%,#087388,transparent 47%),linear-gradient(145deg,#052339,#063651 48%,#030f22);--panel:linear-gradient(141deg,#e6ffff2b,transparent 35%,#03182b38 72%,#91dcff1c),#05223b99;--depth:inset 0 1.5px 1px #e7ffff9e,inset 1px 0 1px #acfaff40,inset 0 -2px 3px #66d8fc42,0 12px 28px #000c213d;--shade:inset 0 2px 2px #ffffffac,inset 0 -3px 4px #00365040,0 5px 14px #00162747}
+body[data-look="7"] :is(.jh-card,section){-webkit-backdrop-filter:blur(4px) saturate(125%);backdrop-filter:blur(4px) saturate(125%)}
+body[data-look="7"] :is(.jh-card,section,.membership-card){--fill:linear-gradient(180deg,#ffffff68,transparent 55%,#00456614),var(--accent)}
+body[data-look="7"] :is(.jh-card,section,.membership-card):after{content:'';position:absolute;inset:0;pointer-events:none;border-radius:inherit;background:radial-gradient(ellipse 46% 5px at 23% 0%,#ffffffbe,transparent),radial-gradient(ellipse 32% 4px at 80% 100%,#93ebff99,transparent);z-index:0}
+body[data-look="7"] main .tile,body[data-look="7"] main .compare video{border-radius:17px!important;box-shadow:inset 0 1px 1px #ffffff45!important}
+body[data-look="7"] main .membership-card{--panel:#051b3180;--depth:inset 0 1px #fff5}
+body[data-look="7"] main :is(.muted,.jh-card p,.jh-card li){color:#dceef8}
+body[data-look="7"] .jh-hero em{color:#9af4ff}
+body[data-look="7"] .jh-action{border-radius:40px!important}
+@media(prefers-reduced-motion:no-preference){
+body[data-look="7"] button:not(:disabled){transition:transform .32s cubic-bezier(.22,1.8,.4,1),filter .2s}
+body[data-look="7"] button:not(:disabled):active{transform:scale(.955)!important;filter:brightness(1.13);transition-duration:.075s}
+}
+/* Liquid Glass V2: preserve 40% through two layers (0.50 × 0.80). */
+body[data-look="7"]:is([data-page="tt"],[data-page="ws"]) main section {
+  --panel:linear-gradient(141deg,rgba(51,93,115,.5),rgba(5,34,59,.5) 35%,rgba(4,29,51,.5) 72%,rgba(32,69,91,.5));
+}
+body[data-look="7"]:is([data-page="tt"],[data-page="ws"]) main section .membership-card {
+  --panel:rgba(5,27,49,.2);
+}
+body[data-look="7"]:is([data-page="tt"],[data-page="ws"]) main section :is(.tile,.audit-upload):not(.active,[aria-pressed="true"]) {
+  background:rgba(5,18,38,.2);
+}
+body[data-look="7"]{background:var(--sea)!important;background-attachment:fixed!important;min-height:100vh;--ice:#65e1ff;--mint:#62f5b6}
+body[data-look="7"] .ocean{background:var(--sea)!important;filter:brightness(.9)!important;opacity:1!important}
+body[data-look] .jh-green{--accent:var(--mint)!important}
+body[data-look] #app :is(.jh-card,section,.membership-card,#jobPanel),body.admin-page[data-look] :is(#nav,section){
+ isolation:isolate;background:var(--panel)!important;border:1px solid var(--edge)!important;border-radius:var(--r)!important;box-shadow:var(--depth)!important;-webkit-backdrop-filter:blur(4px) saturate(125%);backdrop-filter:blur(4px) saturate(125%)}
+body[data-look] #app :is(.tile,.membership-card,.audit-upload,section section):not(.active,[aria-pressed="true"]),body.admin-page[data-look] #panel .tile{
+ background:linear-gradient(155deg,#dafaff13,transparent 45%),#051b3133!important;border:1px solid #c1f5ff42!important;box-shadow:inset 0 1px 1px #fff4,inset 0 -1px 2px #93ebff36!important;border-radius:20px!important}
+body[data-look] :is(#app,#panel) :is(.primary,.jh-action):not(:disabled){background:linear-gradient(180deg,#ffffff78,transparent 56%,#00456624),var(--accent,#65e1ff)!important;color:#032234!important;box-shadow:var(--shade)!important;border-radius:40px!important;border:1px solid #ceffff78!important}
+body[data-look] main :is(input:not([type=range],[type=checkbox]),select,textarea){background-color:#00183185;border:1px solid #bcf2ff61;border-radius:16px;color:#f0faff}
+body[data-look] header{background:linear-gradient(140deg,#143c5999,#031c30aa)!important;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid #c1f5ff40}
+body.admin-page[data-look]{font-family:"Space Grotesk",sans-serif;--accent:#65e1ff;--heading:Poppins,sans-serif}
+body.admin-page[data-look] :is(h1,h2,h3,button){font-family:Poppins,sans-serif}
+body.admin-page[data-look] #nav{position:sticky;background:linear-gradient(145deg,#215475db,#041b32ed)!important}
+body.admin-page[data-look] #nav button:not(.active){background:#04244055;border-color:#afffff26}
+@media(max-width:900px){body.admin-page[data-look] #nav{position:fixed;backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px)}}
+
+body[data-look] #app :is(section,.jh-card,.membership-card),body.admin-page[data-look] #panel section{position:relative}
+body[data-look] main :is(.jh-card,section,.membership-card):after{pointer-events:none}
+body[data-look] #app .why-hd strong{display:block;border-top:1px solid #ffffff36;padding-top:12px;margin-top:14px}
+body[data-look] #app .why-hd small{display:block;margin-top:10px;line-height:1.45}
+body[data-look] #app #liveMonitor small{color:#d4eaf6}
+body[data-look] #app .stats small{line-height:1.4}
+body[data-look] main :is(.tile,.membership-card,.jh-card,section,.row,.grid)>*{min-width:0}
+body[data-look] main :is(.membership-card,.jh-card,section,.tile){overflow-wrap:anywhere}
+body[data-look] #app .jh-card{isolation:isolate}
+body[data-look] .setup-note{padding:14px;border:1px solid #e7bb6359;border-radius:16px;background:#102230a6;line-height:1.5}
+body[data-look] #panel .setup-note button{margin-left:6px}
+body[data-look] #panel .metric{color:#8fedff}
+@media(max-width:600px){
+ body[data-look] #app section{padding:16px;border-radius:21px!important}
+ body[data-look] #app .packages .membership-card{padding:11px;border-radius:17px!important}
+ body[data-look] #app .packages button{white-space:normal;font-size:13px;padding:10px 6px}
+}
+.wipe .divider{height:auto;margin:0;pointer-events:none}
+.wipe .divider span{left:50%;text-align:center;white-space:nowrap}
+.wipe .wipe-controls{z-index:2}
+body[data-look] #app .why-hd h3{line-height:1.3}

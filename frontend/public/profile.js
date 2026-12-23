@@ -3,7 +3,7 @@ const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g,c=>'&#'+c.cha
 const profileTitle = () => tr('Admin Profile','Profil Admin');
 const setupIncomplete = () => profile && !(profile.qr && profile.recipient && profile.whatsapp);
 const reminder = () => setupIncomplete()
-  ? `<p class="setup-note">${tr('Complete your QR, recipient name and WhatsApp in Admin Profile before accepting payments.','Lengkapkan QR, nama penerima dan WhatsApp di Profil Admin sebelum menerima bayaran.')}</p>` : '';
+  ? `<p class="setup-note">${tr('Complete your QR, recipient name and WhatsApp in Admin Profile before accepting payments.','Lengkapkan QR, nama penerima dan WhatsApp di Profil Admin sebelum menerima bayaran.')} ${current===10?'':'<button type="button" data-open-profile>'+profileTitle()+' →</button>'}</p>` : '';
 function syncAvatars() {
   const initials = (profile?.name || 'Admin').trim().split(/\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase();
   document.querySelectorAll('.hd-avatar').forEach(el=>{
@@ -38,7 +38,7 @@ function profileView() {
     <section class="personal">
       <h2>${tr('Personal payment','Bayaran peribadi')}</h2>
       <label>${tr('Referral link','Pautan rujukan')}<input id="refLink" readonly value="${escapeHTML(link.href)}"></label>
-      <button id="copyLink">${tr('Copy link','Salin pautan')}</button>
+      <button id="copyLink" ${setupIncomplete()?"disabled":""}>${tr('Copy link','Salin pautan')}</button>
       <form id="personalForm">
         <label>${tr('Recipient name','Nama penerima')}<input name="recipient" required maxlength="120" value="${escapeHTML(profile.recipient)}"></label>
         <label>WhatsApp<input type="tel" inputmode="numeric" name="whatsapp" required pattern="[0-9]{8,15}" value="${escapeHTML(profile.whatsapp)}"></label>
@@ -156,6 +156,7 @@ function bindProfile() {
       pending = null;
       qr.value = '';
       qr.required = false;
+      $('copyLink').disabled = false;
       document.querySelector('.setup-note')?.remove();
       message.textContent = tr('Saved','Disimpan');
     } catch { message.textContent = error; }
