@@ -1,3 +1,4 @@
+import { detectSignature, signHQ } from '../src/signature.js';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -96,6 +97,7 @@ test('HDR and Upscale publish validated V4 outputs after one transform encode', 
     assert.equal(resizeResult.properties.width, 1620);
     assert.equal(resizeResult.properties.height, 1080);
     for (const [result, file] of [[hdrResult, hdr], [resizeResult, resized]]) {
+      assert.equal(await detectSignature(file, probe), 'Other');
       const { streams } = await probe(file);
       const [video, audio] = streams;
       assert.equal(video.color_transfer, 'smpte2084');
@@ -124,4 +126,38 @@ test('HDR and Upscale publish validated V4 outputs after one transform encode', 
     else process.env.JERUNG_RESIZE_ENCODER = resizeEncoder;
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('signature preserves V4 HDR packets and needs the relative shadow as well as tags', { skip: !canTest }, async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'hq-signature-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const source = path.join(dir, 'source.mp4');
+  const signed = path.join(dir, 'signed.mp4');
+  const control = path.join(dir, 'control.mp4');
+  await run(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=96x64:rate=30',
+    '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-t', '1',
+    '-c:v', 'libx265', '-x265-params', 'pools=1:frame-threads=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc', '-pix_fmt', 'yuv420p10le',
+    '-color_primaries', 'bt2020', '-colorspace', 'bt2020nc', '-color_trc', 'smpte2084',
+    '-c:a', 'aac', source]);
+  await patchKilatFrame(source, signed, 'V4', { native: true, audio: (await probe(source)).streams.slice(1) });
+  const packets = async () => (await run(ffprobe, ['-v', 'error', '-show_packets',
+    '-show_data_hash', 'sha256', '-show_entries', 'packet=stream_index,pts,dts,duration,data_hash',
+    '-of', 'json', signed])).stdout;
+  const before = await packets();
+  assert.equal(await detectSignature(signed, probe), 'Other');
+  await signHQ(signed);
+  assert.equal(await packets(), before);
+  assert.equal((await probe(signed)).streams[0].color_transfer, 'smpte2084');
+  assert.equal(await detectSignature(signed, probe), 'Jerung HD Optimized');
+  const bytes = await readFile(signed);
+  const shadow = (await inspectKilatFrame(signed)).hiddenMoov;
+  // A valid MP4 with both tags but a different top-level layout.
+  const altered = Buffer.from(bytes);
+  altered.write('skip', shadow.offset - 4);
+  await writeFile(control, altered);
+  assert.equal((await probe(control)).format.tags.encoder, 'JERUNG HD');
+  assert.equal(await detectSignature(control, probe), 'Other');
+  bytes[shadow.offset + 12] ^= 1;
+  await writeFile(signed, bytes);
+  assert.equal(await detectSignature(signed, probe), 'Other');
 });

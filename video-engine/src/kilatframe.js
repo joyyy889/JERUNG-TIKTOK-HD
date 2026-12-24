@@ -569,3 +569,19 @@ function prepareNativeHevc(moov) {
   const m=Buffer.from(mvhd.body),w=m[0]===1?8:4,p=m[0]===1?20:12;
   m.writeUInt32BE(target,p);putUnsigned(m,p+4,w,longest);mvhd.body=m;
 }
+
+// Shared binary primitives for inspecting the two HQ layouts.
+export { box, only, parse, readMp4, rows, sizesOf };
+
+export function matchesV4(data) {
+  const base = validate(data);
+  const { top, moov, mdats, tracks } = base;
+  const audio = tracks.find(track => track.handler === 'soun');
+  return tracks.length === 2 && audio?.codec === 'mp4a' &&
+    top.map(node => node.type).join() === 'ftyp,moov,free,free,mdat,mdat' &&
+    top[2].size === moov.size + 20 && top[2].body.equals(relativeShadow(base)) &&
+    top[3].size === 8 && mdats[1].size === 68 &&
+    mdats[1].body.equals(Buffer.concat(Array(4).fill(referenceSilence))) &&
+    audio.chunks.at(-1)?.offset === mdats[1].offset + 8 &&
+    audio.chunks.at(-1).count === 4 && audio.sizes.slice(-4).every(size => size === 15);
+}

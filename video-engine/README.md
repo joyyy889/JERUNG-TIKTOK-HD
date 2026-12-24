@@ -1,5 +1,34 @@
 # JERUNG TIKTOK HD — video engine
 
+## JERUNG HD Signature Detection experiment
+
+The automatic Jerung Method adds MP4 movie tags `encoder=JERUNG HD` and
+`comment=JHD-HQ-V1` after the existing Nova V2 or V4 formula finishes.
+The signing step adjusts the absolute chunk addresses for the new metadata
+and updates the V4 relative shadow. It copies the complete MDAT bytes.
+HDR enhancement, resize and legacy V1–V3 experiments do not add these tags.
+
+From the repository root with Node 20+ and FFprobe on PATH, run
+
+```sh
+node video-engine/src/check-signature.js output.mp4
+node video-engine/src/check-signature.js tikwm-download.mp4 --details
+```
+
+- `Jerung HD Optimized` requires both exact FFprobe tags, compatible streams
+  and a recognized HQ structure. Nova uses the original AAC tail chunk and
+  two shared AAC tables. V4 uses a relative MOOV shadow and the 68-byte
+  secondary MDAT with four referenced AAC samples.
+- `Other` means a readable MP4 failed the combined match.
+- `Unknown` means the evidence was insufficient, including a failed probe,
+  incomplete file, unsupported container or the parser's 512 MiB limit.
+
+For a TikTok round trip, check the original upload and the corresponding
+TikWM download separately with `--details`. Record the rendition, both tags
+and the detected pattern. A remux or transcode can remove any of them.
+This marker is reproducible and cannot authenticate ownership or prove
+that TikTok retained the uploaded quality.
+
 ## Jerung Method — automatic codec routing
 
 Omit `--kilatframe` (or leave the JavaScript option undefined) for automatic routing. The engine uses the existing input probe. No frontend selector or GPU is required for these paths.

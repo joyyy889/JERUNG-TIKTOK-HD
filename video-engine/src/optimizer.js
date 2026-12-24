@@ -4,6 +4,7 @@ import { access, mkdir, mkdtemp, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { patchKilatFrame, variants, measureKilatFrame } from './kilatframe.js';
+import { hasSignature, signHQ } from './signature.js';
 import { buildHdrEncoding, validateHdrOutput } from './hdr.js';
 import { buildResizeEncoding, resizeDimensions, validateResizeOutput } from './resize.js';
 
@@ -254,7 +255,14 @@ function chooseV4Encoding(source, target) {
 
 async function finalizeV4(original, core, output, sourceInfo, coreInfo, options) {
   const patch = await patchKilatFrame(core, output, 'V4', { audio: audioStreams(coreInfo), native: options.native });
+  if (options.sign) {
+    const { shift, moovSize } = await signHQ(output);
+    patch.moovSize = moovSize;
+    patch.freeSize = moovSize + 20;
+    patch.primaryMediaBaseOffset += shift;
+  }
   const final = await probe(output);
+  if (options.sign && !hasSignature(final)) throw new Error('HQ signature verification failed');
   const integrity = await verifyFinalV4(original, core, output, sourceInfo, coreInfo, final, options);
   return { patch, final, integrity };
 }
@@ -485,7 +493,9 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
           !patch.sharedAudio || patch.audioTracks !== 3 || patch.silenceTailSamples !== 18) {
         throw new Error('Vague Nova V2 validation failed');
       }
+      await signHQ(tempPath);
       const final = await probe(tempPath);
+      if (!hasSignature(final)) throw new Error('HQ signature verification failed');
       const source = primaryVideo(before);
       const target = primaryVideo(final);
       if (!target || target.codec_name !== source.codec_name ||
@@ -495,6 +505,7 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
       const sourceFps = parseRate(source.avg_frame_rate) ?? parseRate(source.r_frame_rate);
       if (!near(sourceFps, fps, 0.01)) throw new Error('Vague Nova changed video frame rate');
       const outputBytes = (await stat(tempPath)).size;
+      patch.output.size = outputBytes;
       await rename(tempPath, outputPath);
       return {
         success: true, mode: 'vague-nova-v2', method: 'jerung',
@@ -518,7 +529,7 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
       let patch;
       let comparison;
       if (referenceMode) {
-        const finalized = await finalizeV4(inputPath, patchInput, publishPath, before, patchBefore, { native });
+        const finalized = await finalizeV4(inputPath, patchInput, publishPath, before, patchBefore, { native, sign: method === 'jerung' });
         patch = finalized.patch;
         result.properties = validatePreservedProperties(before, finalized.final);
         result.integrity = finalized.integrity;

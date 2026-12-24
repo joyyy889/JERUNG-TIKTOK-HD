@@ -6,6 +6,7 @@
   "description": "RTX Fury-inspired, stream-preserving MP4 optimizer for JERUNG TIKTOK HD",
   "scripts": {
     "optimize": "node src/cli.js",
+    "check-signature": "node src/check-signature.js",
     "test": "node --test"
   },
   "engines": {

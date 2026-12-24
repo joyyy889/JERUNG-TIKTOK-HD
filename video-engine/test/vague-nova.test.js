@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { optimizeVideo, probe, run } from '../src/optimizer.js';
+
+import { detectSignature } from '../src/signature.js';
 
 const available = ['ffmpeg', 'ffprobe', process.env.PYTHON_PATH || 'python3'].every(
   (command, i) => spawnSync(command, [i === 2 ? '--version' : '-version']).status === 0);
@@ -27,6 +29,19 @@ test('Jerung auto routes AVC and HEVC, respects explicit V0 and preserves 44.1 k
         '-movflags', '+faststart', source]);
       const result = await optimizeVideo(source, output, { kilatframe });
       assert.equal(result.method, 'jerung');
+      assert.equal(await detectSignature(output, probe), 'Jerung HD Optimized');
+      const { format } = await probe(output);
+      assert.equal(format.tags.encoder, 'JERUNG HD');
+      assert.equal(format.tags.comment, 'JHD-HQ-V1');
+      if (codec === 'h264') {
+        const changed = path.join(dir, 'changed.mp4');
+        const bytes = await readFile(output);
+        bytes.write('JHD-HQ-V2', bytes.indexOf('JHD-HQ-V1'));
+        await writeFile(changed, bytes);
+        assert.equal(await detectSignature(changed, probe), 'Other');
+        await writeFile(changed, bytes.subarray(0, 64));
+        assert.equal(await detectSignature(changed, probe), 'Unknown');
+      }
       assert.equal(result.integrity.localDecodePassed, true);
       if (native) {
         assert.equal(result.mode, 'hq-hevc-native-copy');
