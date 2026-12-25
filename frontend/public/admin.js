@@ -44,10 +44,12 @@ $('lang').onclick=()=>{lang=lang==='en'?'bm':'en';render();menuState(false)};if(
 
 // Admin BGM: user-initiated playback, independent of module rendering.
 const adminBgm=$('adminBgm'), adminMusic=$('adminMusic');
+if(adminBgm&&adminMusic){
 adminBgm.volume=.2;
 function updateAdminMusic(){const on=!adminBgm.paused;adminMusic.classList.toggle('on',on);adminMusic.setAttribute('aria-checked',String(on));$('adminMusicState').textContent=on?'ON':'OFF';}
 adminMusic.addEventListener('click',async()=>{if(!adminBgm.paused){adminBgm.pause();return}try{await adminBgm.play()}catch(e){updateAdminMusic();$('adminMusicState').textContent='OFF';}});
 adminBgm.addEventListener('play',updateAdminMusic);adminBgm.addEventListener('pause',updateAdminMusic);adminBgm.addEventListener('error',updateAdminMusic);updateAdminMusic();
+}
 
 // Keep the mobile drawer below the branded header, including when controls wrap.
 const adminHeader=document.querySelector('.admin-page header');
@@ -57,6 +59,8 @@ syncAdminHeaderHeight();if(typeof ResizeObserver!=='undefined')new ResizeObserve
 $('headerProfile').onclick = () => {current=10; render(); menuState(false); window.scrollTo(0,0);};
 hdAPI('admin/profile').then(data=>{
   profile=data;
+  const signOut=$('adminSignOut');
+  if(signOut) signOut.hidden=false;
   render();
 },()=>{ $('headerProfile').title=tr('Admin sign-in required.','Log masuk admin diperlukan.'); });
 

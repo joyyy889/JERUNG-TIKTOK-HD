@@ -11,6 +11,28 @@ Publish only `dist/` when sharing a development preview. The audit and admin
 screens require backend integration before production deployment. See
 [TESTING-NOTES.txt](TESTING-NOTES.txt) for the original Fix 10 notes.
 
+## Production image
+
+The repository root `Dockerfile` builds one image that serves the site, the
+guarded admin page and the HD API. `server/app.mjs` reads its configuration
+from the environment so the runtime survives a rebuild:
+
+| Variable | Purpose |
+| --- | --- |
+| `PUBLIC_ORIGIN` | HTTPS origin the site is served from. Google rejects bare IP callbacks, so sign-in stays locked until this is a hostname. |
+| `HD_DATABASE_USER`, `HD_DATABASE_PASSWORD`, `HD_DATABASE_NAME` | Credentials for the site database. |
+| `HD_DATABASE_SOCKET` | MySQL socket path. Set this instead of the host and port to reach a local server. |
+| `HD_DATABASE_HOST`, `HD_DATABASE_PORT` | Used when `HD_DATABASE_SOCKET` is unset. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | OAuth client for the sign-in redirect at `/auth/google/callback`. |
+| `OWNER_EMAIL` | Google account that receives the owner role and the admin page. |
+| `SESSION_SECRET` | At least 32 characters. |
+| `DEFAULT_PAYMENT_REFERRAL` | Referral code for direct traffic. |
+
+The admin page is served only from `/joyniky/` and only to the owner; the
+image removes it from the static tree so the file cannot be fetched directly.
+Keep every secret in the platform's environment store, never in the image or
+the repository.
+
 ## HD account and payment integration
 
 The static build ships only public files. Mount the optional Express 5 router on

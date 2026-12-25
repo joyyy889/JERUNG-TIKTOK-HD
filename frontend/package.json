@@ -11,7 +11,16 @@
   },
   "dependencies": {
     "express": "5.3.0",
+    "express-mysql-session": "3.0.3",
+    "express-rate-limit": "8.7.6",
+    "express-session": "1.19.0",
+    "google-auth-library": "11.4.1",
     "mysql2": "3.27.0",
-    "sharp": "0.34.5"
+    "sharp": "0.35.6"
+  },
+  "overrides": {
+    "express-mysql-session": {
+      "mysql2": "$mysql2"
+    }
   }
 }

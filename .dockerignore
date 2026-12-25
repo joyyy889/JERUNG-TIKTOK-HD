@@ -1,0 +1,10 @@
+.git
+.gitignore
+**/node_modules
+**/dist
+**/.cache
+**/*.log
+reviews
+video-engine
+frontend/test
+frontend/TESTING-NOTES.txt
