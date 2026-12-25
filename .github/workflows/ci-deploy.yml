@@ -48,6 +48,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
+          # The deploy repository is replaced with this history, so the
+          # complete history is needed.
+          fetch-depth: 0
       - uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.DOKKU_SSH_KEY }}
