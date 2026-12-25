@@ -1,0 +1,62 @@
+name: CI and Dokku deploy
+
+on:
+  push:
+    branches: [jerung-hq-engine]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci --prefix frontend
+      - name: Run the test suite
+        env:
+          HD_TEST_HOST: 127.0.0.1
+          HD_TEST_PORT: 3306
+          HD_TEST_USER: root
+          HD_TEST_PASSWORD: ci-root-password
+        run: npm test --prefix frontend
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.DOKKU_SSH_KEY }}
+      - name: Trust the Dokku host key
+        env:
+          DOKKU_KNOWN_HOSTS: ${{ secrets.DOKKU_KNOWN_HOSTS }}
+        run: printf '%s\n' "$DOKKU_KNOWN_HOSTS" >> "$HOME/.ssh/known_hosts"
+      - name: Deploy the website
+        env:
+          DOKKU_HOST: ${{ secrets.DOKKU_HOST }}
+        # The deploy repository is a deployment target, not a shared branch.
+        run: git push --force "ssh://dokku@${DOKKU_HOST}/jerung-tiktok-hd" HEAD:master

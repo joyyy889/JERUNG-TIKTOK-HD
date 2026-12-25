@@ -84,7 +84,9 @@ from browser form fields, query parameters or untrusted headers.
 
 Run `HD_TEST_SOCKET=/path/to/test.sock npm test` from frontend against a
 disposable database server with local root access. The suite creates and
-removes a separate test database and skips without a socket.
+removes a separate test database and skips without a socket. Set
+`HD_TEST_HOST`, `HD_TEST_PORT`, `HD_TEST_USER` and `HD_TEST_PASSWORD` instead
+to run it against a server reached over TCP.
 
 ## TikTok Checker and adaptive uploads
 

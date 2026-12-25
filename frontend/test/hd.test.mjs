@@ -9,21 +9,32 @@ import sharp from 'sharp';
 import {mountHD} from '../server/routes.mjs';
 
 const socketPath = process.env.HD_TEST_SOCKET;
-test('HD accounts, image persistence, referral routing and server permissions',{skip:!socketPath},async t=>{
+const host = process.env.HD_TEST_HOST;
+const hostConfig = host ? {
+  host,
+  port: Number(process.env.HD_TEST_PORT || 3306),
+  user: process.env.HD_TEST_USER || 'root',
+  password: process.env.HD_TEST_PASSWORD || '',
+  // MySQL 8 caches the password hash; without TLS the server key has to be
+  // fetched over the same connection.
+  allowPublicKeyRetrieval: process.env.HD_TEST_ALLOW_PUBLIC_KEY !== 'false',
+} : null;
+const connection = socketPath ? {socketPath,user:'root'} : hostConfig;
+test('HD accounts, image persistence, referral routing and server permissions',{skip:!connection},async t=>{
   const database = 'hd_test_'+randomUUID().replaceAll('-','');
-  const admin = await mysql.createConnection({socketPath,user:'root'});
+  const admin = await mysql.createConnection(connection);
   await admin.query('CREATE DATABASE '+database);
-  const pool = mysql.createPool({socketPath,user:'root',database,multipleStatements:true});
+  const pool = mysql.createPool({...connection,database,multipleStatements:true});
   const app = express();
-  const server = app.listen(0,'127.0.0.1');
+  const listener = app.listen(0,'127.0.0.1');
   t.after(async()=>{
-    server.close();
+    listener.close();
     await pool.end();
     await admin.query('DROP DATABASE '+database);
     await admin.end();
   });
-  await once(server,'listening');
-  const origin = 'http://127.0.0.1:'+server.address().port;
+  await once(listener,'listening');
+  const origin = 'http://127.0.0.1:'+listener.address().port;
   await pool.query(await readFile(new URL('../server/schema.sql',import.meta.url),'utf8'));
   const actors = {
     a:{id:'a',role:'admin'},b:{id:'b',role:'admin'},owner:{id:'o',role:'owner'},
