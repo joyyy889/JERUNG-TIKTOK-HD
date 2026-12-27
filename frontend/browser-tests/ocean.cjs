@@ -47,6 +47,35 @@ async function run(){
  const click=(selector)=>page.locator(selector).click();
  const waitText=(selector,value)=>page.locator(selector).filter({hasText:value}).waitFor();
  async function noOverflow(){assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'horizontal overflow '+await page.evaluate(()=>document.documentElement.scrollWidth));}
+ const wsOffers=[['Weekly','RM10','RM6'],['Monthly','RM25','RM16'],['Lifetime','RM80','RM60']];
+ async function checkWsPrices(){
+   for(const [plan,oldPrice,price] of wsOffers){
+     const card=page.locator('#ws-packages article').filter({has:page.locator('[data-action="contact:'+plan+'"]')});
+     assert.equal(await card.locator('s').innerText(),oldPrice);
+     assert.equal(await card.locator('.price').innerText(),price);
+     assert.equal(await card.locator('.promo').innerText(),'LIMITED TIME OFFER');
+     assert.ok(await card.locator('.promo').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'overflowing promotion notice');
+   }
+   assert.ok(!(await page.locator('#ws-packages').innerText()).includes('RM100'));
+   assert.equal(await page.locator('#ws-packages .promo').count(),3);
+   assert.equal(await page.locator('.ws-trial .promo').count(),0);
+ }
+ async function checkWsPayment(){
+   for(const [plan,,price] of wsOffers){
+     await click('[data-action="contact:'+plan+'"]');
+     assert.ok((await page.locator('#contact h2').innerText()).endsWith(price));
+     await click('[data-action="cd:iOS"]');
+     const links=await page.locator('#contact a[href^="https://wa.me/"]').evaluateAll(a=>a.map(el=>new URL(el.href).searchParams.get('text')));
+     assert.equal(links.length,3);
+     for(const message of links)assert.ok(message.includes('('+price+')')&&message.includes('iOS'));
+     await click('[data-action="closeContact"]');
+   }
+   await click('[data-action="policy:terms"]');
+   const terms=await page.locator('#policy').innerText();
+   for(const [,oldPrice,price] of wsOffers){assert.ok(terms.includes(oldPrice));assert.ok(terms.includes(price));}
+   assert.ok(!terms.includes('RM100'));
+   await click('[data-action="closePolicy"]');
+ }
  await page.goto(origin+'/');await page.locator('.ambient-ocean').waitFor();
  assert.equal(await page.locator('.jh-card').count(),2);
  await noOverflow();
@@ -57,7 +86,7 @@ async function run(){
  await waitText('#liveMonitor','Online');
  assert.ok(await page.evaluate(()=>document.querySelector('.refined-product-hero').firstElementChild.classList.contains('comparison')));
  assert.equal(await page.locator('.package-trace').count(),4);
- await noOverflow();
+ await noOverflow();await checkWsPrices();await checkWsPayment();
  await click('[data-action="contact:Trial"]');
  assert.ok(await page.locator('#contact button:disabled').count()>0);
  await click('[data-action="cd:iOS"]');
@@ -68,13 +97,14 @@ async function run(){
  assert.ok(await page.locator('#ios-guide').evaluate(d=>d.open));
  assert.ok((await page.locator('#ios-guide video').getAttribute('src')).includes('Android'));
  await click('#ios-guide button');
- await click('#language'); await noOverflow();
+ await click('#language'); await noOverflow();await checkWsPrices();await checkWsPayment();
  await click('#language');
  await click('#back'); await click('[data-action="go:tt"]');
  await page.locator('.google-button:enabled').waitFor();
  assert.ok(calls.some(r=>r[0]==='/api/hd/account'));
  assert.ok(calls.some(r=>r[0]==='/api/tt/reviews'));
  assert.equal(await page.locator('#ttActivation button').count(),2);
+ assert.deepEqual(await page.locator('#tt-packages .membership-card .price').allTextContents(),['RM19.90','RM49.90']);
  await click('[data-action="contact:Monthly"]');await page.locator('#contact a').first().waitFor();
  await click('[data-action="closeContact"]');
  assert.ok(await page.locator('#postGuideDetails').count());
@@ -105,7 +135,7 @@ async function run(){
  for(const width of [320,768,1440]){
    await page.setViewportSize({width,height:900});await noOverflow();
    await click('#language');await noOverflow();await click('#language');await click('#back');
-   await noOverflow();await click('[data-action="go:ws"]');await noOverflow();
+   await noOverflow();await click('[data-action="go:ws"]');await noOverflow();await checkWsPrices();
    await click('#back');await click('[data-action="go:tt"]');
  }
  assert.deepEqual(errors,[]);

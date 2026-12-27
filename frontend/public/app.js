@@ -86,9 +86,9 @@ function tiktokCards() {
   </div>`;
 }
 const wsPackages = {
-  Weekly: {label: ['Weekly', 'Mingguan'], price: 'RM10', duration: ['7 days', '7 hari'], max: 100},
-  Monthly: {label: ['Monthly', 'Bulanan'], price: 'RM25', duration: ['30 days', '30 hari'], max: 150},
-  Lifetime: {label: ['Lifetime', 'Seumur Hidup'], price: 'RM80', duration: ['Lifetime', 'Seumur hidup'], max: 200},
+  Weekly: {label: ['Weekly', 'Mingguan'], price: 'RM6', regularPrice: 'RM10', duration: ['7 days', '7 hari'], max: 100},
+  Monthly: {label: ['Monthly', 'Bulanan'], price: 'RM16', regularPrice: 'RM25', duration: ['30 days', '30 hari'], max: 150},
+  Lifetime: {label: ['Lifetime', 'Seumur Hidup'], price: 'RM60', regularPrice: 'RM80', duration: ['Lifetime', 'Seumur hidup'], max: 200},
   Trial: {label: ['Free Trial', 'Percubaan Percuma'], price: ['FREE', 'PERCUMA'], duration: ['3 free uses', '3 kali penggunaan percuma'], max: 100}
 };
 
@@ -166,13 +166,13 @@ function wsPlans() {
     ['Penggunaan tanpa had', 'Semua resolusi & FPS', 'Sistem Auto Split', 'Sokongan iOS & Android']
   );
   const paid = ['Weekly', 'Monthly', 'Lifetime'].map(key => {
-    const {label, duration, max} = wsPackages[key];
+    const {label, duration, max, regularPrice} = wsPackages[key];
     const lifetime = key === 'Lifetime';
     return `<article class="membership-card${lifetime ? ' ws-lifetime neon-plan neon-gold' : key==='Weekly'?' neon-plan neon-mint':' neon-plan neon-cyan'}">
       <h3>${tr(...label)}</h3>
       ${lifetime ? `<span class="ws-best-value">${tr('BEST VALUE', 'PALING BERBALOI')}</span>` : ''}
-      <div>${lifetime ? '<s>RM100</s>' : ''}<div class="price">${wsPrice(key)}</div>
-      ${lifetime ? `<small class="promo">${tr('Limited Time Promo', 'Promosi Masa Terhad')}</small>` : ''}
+      <div><s>${regularPrice}</s><div class="price">${wsPrice(key)}</div>
+      <small class="promo">LIMITED TIME OFFER</small>
       <div>${tr(...duration)}</div><small>${wsPackageLimit(max)}</small></div>
       ${commonFeatures}
       ${btn(tr('Choose', 'Pilih') + ' ' + tr(...label), 'contact:' + key, 'primary wide')}
