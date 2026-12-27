@@ -507,3 +507,18 @@ label.audit-upload strong {
 #results small { font-size: clamp(11px,2.6vw,13px); }
 #results strong { font-size: clamp(13px,3vw,18px); }
 @media(max-width:600px) { .checker-specs { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+
+
+/* TikTok in-app browser notice */
+.smart-browser-notice{box-sizing:border-box;width:100%;min-width:0;margin:8px 0 12px;padding:12px 14px;border:1px solid #31586b;border-radius:14px;background:rgba(11,28,41,.82);color:#e3f0f7;font-size:12px;line-height:1.5;text-align:left}
+.smart-browser-notice .browser-notice-title{font-size:13px;color:#67e8f9}
+.smart-browser-notice p{margin:5px 0 6px}
+.smart-browser-notice b{color:#67e8f9;font-weight:700}
+.smart-browser-notice small{color:#a9c2d1;font-size:11px}
+.browser-notice-copy{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border-top:1px solid #29404f;margin-top:8px;padding-top:8px}
+.browser-notice-copy span{color:#a9c2d1;overflow-wrap:anywhere}
+.browser-notice-copy button{min-height:36px;padding:6px 12px;border:1px solid #31586b;border-radius:9px;background:rgba(103,232,249,.08);color:#67e8f9;font-size:12px;cursor:pointer}
+.browser-notice-copy button:focus-visible{outline:2px solid #67e8f9;outline-offset:2px}
+.browser-notice-status{display:block;overflow-wrap:anywhere;user-select:all}
+.browser-notice-status:empty{display:none}
+@media(max-width:480px){.smart-browser-notice{padding:10px 12px}}

@@ -7,6 +7,32 @@ const tr=(en,bm)=>lang==='bm'?bm:en,esc=s=>String(s??'').replace(/[&<>"']/g,c=>(
 const limits={trial:50,monthly:300,lifetime:1000};function validSize(bytes,p){return Number.isFinite(bytes)&&bytes>0&&bytes<=limits[p]*1000000}
 const logo='<img class="logo" src="assets/logo.jpg" alt="JERUNG HD">';
 let manualSplit = null;
+
+function browserNotice(){
+  if(!['home','ws','tt'].includes(page)||! /TikTok|musical_ly|BytedanceWebview|aweme/i.test(navigator.userAgent)) return;
+  const brand=app.querySelector('.premium-brand');
+  if(!brand)return;
+  const link=new URL('/', 'https://jerunghd.com');
+  if(page!=='home')link.searchParams.set('page',page);
+  const ref=new URLSearchParams(location.search).get('ref');
+  if(ref)link.searchParams.set('ref',ref);
+  const notice=document.createElement('aside');
+  notice.className='smart-browser-notice';
+  notice.setAttribute('aria-label','Browser Notice');
+  notice.innerHTML=`<strong class="browser-notice-title">ⓘ Browser Notice</strong><p>${tr('You are currently in the','Korang sedang berada dalam')} <b>TikTok In-App Browser.</b> ${tr('Open the official website using your','Buka website rasmi melalui')} <b>${tr('preferred browser','browser pilihan korang')}</b> ${tr('for full access.','untuk akses penuh.')}</p><small>${tr('Tap','Tekan')} ••• → Open in browser</small><div class="browser-notice-copy"><span>${esc(link.host)}</span><button type="button">${tr('Copy Link','Salin Link')}</button></div><small role="status" class="browser-notice-status"></small>`;
+  brand.after(notice);
+  const button=notice.querySelector('button'),status=notice.querySelector('[role=status]');
+  button.addEventListener('click',async()=>{
+    let copied=false;
+    try{await navigator.clipboard.writeText(link.href);copied=true;}catch{
+      const field=document.createElement('textarea');field.value=link.href;field.readOnly=true;field.style.cssText='position:fixed;left:0;top:0;opacity:0';document.body.append(field);
+      try{field.select();field.setSelectionRange(0,field.value.length);copied=document.execCommand('copy');}catch{}finally{field.remove();}
+    }
+    if(copied){button.textContent=tr('✓ Copied!','✓ Disalin!');status.textContent='';setTimeout(()=>{button.textContent=tr('Copy Link','Salin Link');},2000);}
+    else{status.textContent=tr('Copy manually: ','Salin secara manual: ')+link.href;}
+  });
+}
+
 function comparison() {
   return `<figure class="comparison">
     <figcaption>${tr('See the difference','Lihat perbezaannya')}</figcaption>
@@ -193,7 +219,7 @@ if(page==='home')html+=`<div class="original-home"><div class="jh-hero"><div cla
 if(page==='checker')html+=checkerView();
 if(page==='ws')html+=wsHeadline()+comparison()+whyHD(page)+liveMonitor()+how()+wsPlans()+'<section id="contact" hidden></section>'+'<section id="live-reviews"></section>';
 if(page==='tt')html+=headline()+comparison() +whyHD(page)+liveMonitor()+tiktokCards()+'<div id="customerSlot">'+(auditMode?account():customerView())+'</div>' +sec(tr('Processing Method','Kaedah Pemprosesan'),`<div class="method-grid">${[['jerung','Jerung Method'],['hdr',tr('Auto HDR','HDR Automatik')],['resolution',tr('Resolution','Resolusi')]].map(([v,n])=>`<button type="button" data-action="method:${v}" aria-pressed="${method===v}" class="tile method-choice ${method===v?'active':''}"><span class="method-symbol">${methodIcons[v]}</span><span>${n}</span></button>`).join('')}</div>${methodHint()}<div id="resolution" ${method==='resolution'?'':'hidden'}><label>${tr('Target resolution','Resolusi sasaran')}<select id="target">${['720p','1080p','1440p','2160p'].map(v=>`<option value="${v}" ${v===target?'selected':''} ${packageId()==='trial'&&['1440p','2160p'].includes(v)?'disabled':''}>${({'720p':'720p','1080p':'HD','1440p':'2K','2160p':'4K'})[v]}</option>`).join('')}</select></label><small>${packageId()==='trial'?tr('Trial limit: 1080p. Upgrade required for 2K/4K.','Had Trial: 1080p. Naik taraf untuk 2K/4K.'):tr('All resolutions available.','Semua resolusi tersedia.')}</small></div>`)+uploadPanel()+workflow()+plans()+sec(tr('Activate Package via WhatsApp','Aktifkan Pakej melalui WhatsApp'),btn(plan('Monthly'),'contact:Monthly','wide')+btn('Lifetime','contact:Lifetime','wide'),'ttActivation')+ttSupport()+'<section id="contact" hidden></section>'+(auditMode?auditReview():'<section id="live-reviews"></section>')+`<div class="checker-entry">${btn('TikTok Checker ↗','go:checker','primary wide')}</div>`;
-app.innerHTML=html;refineLayout();connectHD();if($('live-reviews'))jerungReviews.mountPublic($('live-reviews'),page,tr);positionHeadlineButterflies();$('foot').innerHTML=`${page==='home'?'':`${btn(tr('Terms & Conditions','Terma & Syarat'),'policy:terms')} ${btn(tr('How It Works','Cara Penggunaan'),'policy:how')} ${btn(tr('Privacy Policy','Polisi Privasi'),'policy:privacy')}`}<section id="policy" hidden></section><p class="tag">POWERED BY JERUNG ENGINE</p>© ${new Date().getFullYear()} JERUNG HD. ${tr('All Rights Reserved.','Hak Cipta Terpelihara.')}<p>Designed for Quality. Built for Everyone.</p>`;if(page==='tt'){if(file)showFile();updateUpload();jobView();if(uploadError)$('meta').textContent=uploadError;if(pay)payment();}if(pkg&&$('contact'))contact(false);if(policy)showPolicy(false);if(page==='ws'||page==='tt')sync();if(page==='checker'&&checkerStatus)$('checkstatus').textContent=checkerStatus;audioState();}
+app.innerHTML=html;refineLayout();browserNotice();connectHD();if($('live-reviews'))jerungReviews.mountPublic($('live-reviews'),page,tr);positionHeadlineButterflies();$('foot').innerHTML=`${page==='home'?'':`${btn(tr('Terms & Conditions','Terma & Syarat'),'policy:terms')} ${btn(tr('How It Works','Cara Penggunaan'),'policy:how')} ${btn(tr('Privacy Policy','Polisi Privasi'),'policy:privacy')}`}<section id="policy" hidden></section><p class="tag">POWERED BY JERUNG ENGINE</p>© ${new Date().getFullYear()} JERUNG HD. ${tr('All Rights Reserved.','Hak Cipta Terpelihara.')}<p>Designed for Quality. Built for Everyone.</p>`;if(page==='tt'){if(file)showFile();updateUpload();jobView();if(uploadError)$('meta').textContent=uploadError;if(pay)payment();}if(pkg&&$('contact'))contact(false);if(policy)showPolicy(false);if(page==='ws'||page==='tt')sync();if(page==='checker'&&checkerStatus)$('checkstatus').textContent=checkerStatus;audioState();}
 // Audit simulation is opt-in via ?audit=1. Never sends a video or creates a real job.
 // Explicit development-only audit; never show simulated processing to production visitors.
 const auditMode=['localhost','127.0.0.1','[::1]'].includes(location.hostname) && new URLSearchParams(location.search).get('audit')==='1';
