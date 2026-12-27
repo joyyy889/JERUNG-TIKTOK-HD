@@ -23,11 +23,16 @@ change, reload nginx so the new files are used.
 
 ## Deploying
 
-Push to the `jerung-hq-engine` branch of `joyyy889/JERUNG-TIKTOK-HD`. The
-workflow in `.github/workflows/ci-deploy.yml` runs the test suite against a
-MySQL service, then replaces the branch of the deploy repository with the
-tested commit. The deploy repository is a deployment target, not a shared
-branch.
+Open a pull request targeting `main` in `joyyy889/JERUNG-TIKTOK-HD`.
+The workflow in `.github/workflows/ci-deploy.yml` runs the MySQL test suite
+and Chromium/WebKit functional smoke tests on pull requests and pushes to
+`main`. Only a successful run on `main` can deploy the tested commit to
+Dokku; pull request runs never deploy. The deploy repository is a deployment
+target, not a shared branch.
+
+`main` now contains the complete former `jerung-hq-engine` history and is
+the canonical production branch. The old HQ branch is retained as a reference;
+do not use it for production releases.
 
 ## Configuration
 
