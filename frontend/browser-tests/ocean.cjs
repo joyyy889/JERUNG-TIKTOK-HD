@@ -60,6 +60,39 @@ async function run(){
    assert.equal(await page.locator('#ws-packages .promo').count(),3);
    assert.equal(await page.locator('.ws-trial .promo').count(),0);
  }
+ async function checkWsFeatures(){
+   const bm=(await page.locator('[data-ws-plan="Weekly"] h3').innerText())==='Mingguan';
+   const plans=[['Trial',100],['Weekly',100],['Monthly',150],['Lifetime',200]];
+   const cards=[];
+   for(const [plan,limit] of plans){
+     const card=page.locator('[data-ws-plan="'+plan+'"]');
+     assert.equal(await card.count(),1);
+     assert.ok((await card.locator('.ws-plan-description').innerText()).trim().length>10);
+     const features=await card.locator('.feature-list li').allTextContents();
+     assert.ok(features.includes(bm?'Pemprosesan Video HD':'HD Video Processing'));
+     assert.ok(features.includes(limit+' MB/video'));
+     assert.ok(features.includes('Auto Split 90s'));
+     assert.ok(features.includes(plan==='Trial'?(bm?'3 video berjaya · tiada reset automatik':'3 successful videos · no automatic reset'):(bm?'Penggunaan tanpa had':'Unlimited usage')));
+     assert.equal(features.includes(bm?'Pemprosesan Gambar HD':'HD Image Processing'),plan!=='Trial');
+     assert.equal(features.includes('TikTok Video Downloader'),plan==='Lifetime');
+     assert.ok(!/iOS|Android/i.test(features.join(' ')));
+     const geometry=await card.evaluate(el=>{
+       const button=el.querySelector('button');
+       const b=button.getBoundingClientRect(),c=el.getBoundingClientRect();
+       return {top:c.top,bottom:c.bottom,buttonBottom:b.bottom,height:b.height,overflow:el.scrollWidth>el.clientWidth+1};
+     });
+     assert.ok(!geometry.overflow,plan+' overflow');
+     assert.ok(geometry.height>=44,plan+' touch target');
+     if(plan!=='Trial')cards.push(geometry);
+   }
+   for(let i=0;i<cards.length;i++)for(let j=i+1;j<cards.length;j++){
+     if(Math.abs(cards[i].top-cards[j].top)<2){
+       assert.ok(Math.abs(cards[i].bottom-cards[j].bottom)<2,'paid card heights differ');
+       assert.ok(Math.abs(cards[i].buttonBottom-cards[j].buttonBottom)<2,'paid buttons not aligned');
+     }
+   }
+   assert.equal(await page.locator('#ws-packages .refined-common').count(),0);
+ }
  async function checkWsPayment(){
    for(const [plan,,price] of wsOffers){
      await click('[data-action="contact:'+plan+'"]');
@@ -86,7 +119,7 @@ async function run(){
  await waitText('#liveMonitor','Online');
  assert.ok(await page.evaluate(()=>document.querySelector('.refined-product-hero').firstElementChild.classList.contains('comparison')));
  assert.equal(await page.locator('.package-trace').count(),4);
- await noOverflow();await checkWsPrices();await checkWsPayment();
+ await noOverflow();await checkWsPrices();await checkWsFeatures();await checkWsPayment();
  await click('[data-action="contact:Trial"]');
  assert.ok(await page.locator('#contact button:disabled').count()>0);
  await click('[data-action="cd:iOS"]');
@@ -97,7 +130,7 @@ async function run(){
  assert.ok(await page.locator('#ios-guide').evaluate(d=>d.open));
  assert.ok((await page.locator('#ios-guide video').getAttribute('src')).includes('Android'));
  await click('#ios-guide button');
- await click('#language'); await noOverflow();await checkWsPrices();await checkWsPayment();
+ await click('#language'); await noOverflow();await checkWsPrices();await checkWsFeatures();await checkWsPayment();
  await click('#language');
  await click('#back'); await click('[data-action="go:tt"]');
  await page.locator('.google-button:enabled').waitFor();
@@ -135,7 +168,8 @@ async function run(){
  for(const width of [320,768,1440]){
    await page.setViewportSize({width,height:900});await noOverflow();
    await click('#language');await noOverflow();await click('#language');await click('#back');
-   await noOverflow();await click('[data-action="go:ws"]');await noOverflow();await checkWsPrices();
+   await noOverflow();await click('[data-action="go:ws"]');await noOverflow();await checkWsPrices();await checkWsFeatures();
+   await click('#language');await noOverflow();await checkWsPrices();await checkWsFeatures();await click('#language');
    await click('#back');await click('[data-action="go:tt"]');
  }
  assert.deepEqual(errors,[]);

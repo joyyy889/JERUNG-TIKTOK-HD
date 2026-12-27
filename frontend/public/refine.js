@@ -64,8 +64,6 @@ function refineLayout(){
       if(promo){const priceBox=card.querySelector('.refined-price-line')?.parentElement;priceBox?.append(promo)}
       if(badge){const title=card.querySelector('h3');title.append(badge)}
    });
-   const featureList=grid?.querySelector('.membership-card .feature-list');
-   if(featureList){let common=el('div','refined-common');common.innerHTML='<strong>'+tr('Included in all paid packages','Termasuk dalam semua pakej berbayar')+'</strong>';common.append(featureList.cloneNode(true));grid.querySelectorAll('.feature-list').forEach(x=>x.remove());grid.after(common)}
    if(how){const note=how.querySelector('.ws-guide-limits');if(note)note.remove();const tabs=how.querySelector('.grid');tabs?.classList.add('device-tabs')}
    const hero=q('.refined-product-hero'),contact=q('#contact'),reviews=q('#live-reviews');
    hero.after(monitor,trial,plans,contact,how,why,reviews);

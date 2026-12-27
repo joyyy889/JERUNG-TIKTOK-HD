@@ -161,30 +161,46 @@ function how() {
 }
 
 function wsPlans() {
-  const commonFeatures = points(
-    ['Unlimited usage', 'All resolutions & FPS', 'Auto Split system', 'iOS & Android support'],
-    ['Penggunaan tanpa had', 'Semua resolusi & FPS', 'Sistem Auto Split', 'Sokongan iOS & Android']
-  );
+  const descriptions = {
+    Trial: ['Experience JERUNG HD for yourself.', 'Cuba sendiri kualiti JERUNG HD.'],
+    Weekly: ['A week of HD status uploads.', 'Akses HD untuk seminggu.'],
+    Monthly: ['For your everyday status uploads.', 'Untuk korang yang aktif upload status.'],
+    Lifetime: ['Pay once, enjoy HD for life.', 'Bayar sekali, nikmati HD selamanya.']
+  };
+  const features = (key) => {
+    const {max} = wsPackages[key];
+    const trial = key === 'Trial';
+    const list = [
+      ['HD Video Processing', 'Pemprosesan Video HD'],
+      [`${max} MB/video`, `${max} MB/video`],
+      trial ? ['3 successful videos · no automatic reset', '3 video berjaya · tiada reset automatik'] : ['Unlimited usage', 'Penggunaan tanpa had'],
+      ['Auto Split 90s', 'Auto Split 90s']
+    ];
+    if (!trial) list.push(['HD Image Processing', 'Pemprosesan Gambar HD']);
+    if (key === 'Lifetime') list.push(['TikTok Video Downloader', 'TikTok Video Downloader']);
+    return points(list.map(item => item[0]), list.map(item => item[1]));
+  };
   const paid = ['Weekly', 'Monthly', 'Lifetime'].map(key => {
-    const {label, duration, max, regularPrice} = wsPackages[key];
+    const {label, duration, regularPrice} = wsPackages[key];
     const lifetime = key === 'Lifetime';
-    return `<article class="membership-card${lifetime ? ' ws-lifetime neon-plan neon-gold' : key==='Weekly'?' neon-plan neon-mint':' neon-plan neon-cyan'}">
+    return `<article class="membership-card ws-plan-card${lifetime ? ' ws-lifetime neon-plan neon-gold' : key==='Weekly'?' neon-plan neon-mint':' neon-plan neon-cyan'}" data-ws-plan="${key}">
       <h3>${tr(...label)}</h3>
       ${lifetime ? `<span class="ws-best-value">${tr('BEST VALUE', 'PALING BERBALOI')}</span>` : ''}
-      <div><s>${regularPrice}</s><div class="price">${wsPrice(key)}</div>
+      <p class="ws-plan-description">${tr(...descriptions[key])}</p>
+      <div class="ws-plan-price"><s>${regularPrice}</s><div class="price">${wsPrice(key)}</div>
       <small class="promo">LIMITED TIME OFFER</small>
-      <div>${tr(...duration)}</div><small>${wsPackageLimit(max)}</small></div>
-      ${commonFeatures}
+      <div class="ws-plan-duration">${tr(...duration)}</div></div>
+      ${features(key)}
       ${btn(tr('Choose', 'Pilih') + ' ' + tr(...label), 'contact:' + key, 'primary wide')}
     </article>`;
   }).join('');
   const trial = wsPackages.Trial;
   return sec(tr('CHOOSE YOUR PACKAGE', 'PILIH PAKEJ ANDA'), `<div class="ws-package-grid">
     ${paid}
-    <article class="tile ws-trial neon-plan neon-trial">
-      <div><h3>${tr(...trial.label)} · ${wsPrice('Trial')}</h3>
-      <small>${tr(...trial.duration)} · ${wsPackageLimit(trial.max)}</small>
-      <small>${tr('Max 1080p · Auto Split · iOS & Android', 'Maks 1080p · Auto Split · iOS & Android')}</small></div>
+    <article class="tile ws-trial neon-plan neon-trial" data-ws-plan="Trial">
+      <div class="ws-trial-copy"><h3>${tr(...trial.label)} · ${wsPrice('Trial')}</h3>
+      <p class="ws-plan-description">${tr(...descriptions.Trial)}</p>
+      ${features('Trial')}</div>
       ${btn(tr('Try Now', 'Cuba Sekarang'), 'contact:Trial')}
     </article>
   </div>`, 'ws-packages');
