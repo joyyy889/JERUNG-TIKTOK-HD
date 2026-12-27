@@ -30,7 +30,7 @@
     const headers = {Accept: 'application/json'};
     if (credential) headers.Authorization = 'Bearer ' + credential;
     if (body) headers['Content-Type'] = 'application/json';
-    if (!body && new URLSearchParams(location.search).get('audit') === '1' && !credential && !token) {
+    if (!body && ['localhost','127.0.0.1','[::1]'].includes(location.hostname) && new URLSearchParams(location.search).get('audit') === '1' && !credential && !token) {
       if (path.endsWith('/me')) return null;
       return {reviews: [], total: 0, average: null, more: false};
     }

@@ -19,11 +19,11 @@ function updateUpload() {
   }
   if (trial && ['1440p','2160p'].includes(target)) $('target').value = target = '1080p';
   $('resolution').querySelector('small').textContent = trial ?
-    tr('Trial preview limit: 1080p. Upgrade required for 2K/4K.','Had preview Trial: 1080p. Naik taraf untuk 2K/4K.') :
+    tr('Trial limit: 1080p. Upgrade required for 2K/4K.','Had Trial: 1080p. Naik taraf untuk 2K/4K.') :
     tr('All resolutions available.','Semua resolusi tersedia.');
-  if (!auditMode) $('uploadNote').textContent = customer?.processing && customer?.usage ? '' :
-    tr('Local preview only. Sign-in and processing API required.','Preview setempat sahaja. Log masuk dan API pemprosesan diperlukan.');
+  if (!auditMode) $('uploadNote').textContent = customer?.processing && customer?.usage ? '' : customer?.email || customer?.login===null ? tr('Processing is currently unavailable.','Pemprosesan tidak tersedia buat masa ini.') : tr('Sign in to check processing availability.','Log masuk untuk semak ketersediaan pemprosesan.');
   if (!auditBusy() && jobStage==='idle') document.querySelector('[data-action="startJob"]').disabled=!canStart();
+  updateUpgradeHint();
 }
 function workflow() { return '<section id="jobPanel" hidden aria-live="polite"></section>'; }
 
@@ -32,11 +32,12 @@ function jobView() {
   if (!panel) return;
   const busy = auditBusy();
   const start = document.querySelector('[data-action="startJob"]');
-  for (const el of document.querySelectorAll('.method-choice,#target,#videoFile,[data-action="remove"]'))
+  for (const el of document.querySelectorAll('.method-choice,#target,#videoFile,#changeVideo'))
     el.disabled = busy || (el.dataset.action==='remove' && !file);
   $('uploadPanel').hidden = jobStage==='error' || (busy && revealed);
   panel.hidden = !($('uploadPanel').hidden);
   if (jobStage==='done') {
+    const guide = $('postGuideDetails'); if (guide) guide.open = true;
     start.removeAttribute('aria-busy');
     start.hidden = true;
     $('jobOutput')?.remove();
@@ -75,7 +76,7 @@ function resetJob(clear=false) {
   jobStage='idle';
   if (clear) {
     if (url) URL.revokeObjectURL(url);
-    url=file=meta=null;
+    url=file=meta=null;mediaInfo=null;
     sample=false;
     uploadError='';
   }

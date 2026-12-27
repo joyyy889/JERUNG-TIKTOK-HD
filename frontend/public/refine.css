@@ -1,0 +1,159 @@
+/* Layout & interaction refinements only. Original palette, font, liquid surface, ocean and mascots unchanged. */
+body:not(.admin-page){font-size:16px}
+body[data-look="7"] :is(header,main,footer){max-width:1040px}
+body[data-look="7"] main{padding-block:14px 28px}
+body[data-look="7"] #app .premium-brand{margin:0 0 18px;display:flex;align-items:center;gap:14px;padding:7px 0 16px;border-bottom:1px solid #ffffff21}
+#app .premium-brand .music-row{margin:0 0 0 auto;padding:0;gap:7px;flex-shrink:0;align-self:center;justify-content:flex-end}
+#app .premium-brand .music-row button{min-height:24px}
+#app .premium-brand .music-row [aria-disabled=true]{opacity:.75}
+#app .premium-brand .logo{margin:0;flex-shrink:0}
+#app :is(.jh-card,.membership-card) :is(h2,h3){line-height:1.25}
+#app .original-home{gap:18px;max-width:790px;margin:0 auto}
+#app .jh-hero{margin:12px 0 5px;padding:22px 0 14px;text-align:center}
+#app .jh-hero h1{margin:10px 0 0}
+#app .jh-card{padding:24px;display:flex;flex-direction:column;gap:0;min-width:0}
+#app .jh-card h2{display:flex;align-items:center;gap:10px;margin-bottom:7px;white-space:normal}
+#app .jh-card .jh-kicker{margin-bottom:10px;line-height:1.4;font-size:11px}
+#app .jh-card p{margin:0 0 10px}
+#app .jh-card .jh-features{margin:0 0 18px}
+#app .jh-card .jh-action{margin-top:auto;min-height:48px}
+.refined-product-hero{display:grid;grid-template-columns:minmax(0,1.18fr) minmax(0,.82fr);gap:clamp(22px,4vw,46px);align-items:center;max-width:910px;margin:12px auto 22px;padding:12px 0}
+.refined-product-hero .hero-primary{min-width:0;display:flex;flex-direction:column;align-items:center;gap:20px}
+#app .refined-product-hero .editorial-hero{margin:0;width:100%;max-width:445px;padding:0}
+#app .refined-product-hero .comparison{margin:0;max-width:280px;width:100%;justify-self:center}
+#app .refined-product-hero .comparison .wipe{width:100%;max-height:500px}
+.hero-quick-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;width:100%;max-width:450px}
+#app .hero-quick-actions button{min-height:46px;padding:11px 17px;font-size:13px;line-height:1.4;border-radius:28px}
+#app .hero-quick-actions .guide-link{flex-basis:100%;background:transparent;border:0;min-height:36px;box-shadow:none;text-decoration:underline;color:#dceef8}
+#app .hero-quick-actions .quick-secondary{background:#092a3d88;border:1px solid #d6ffff50;color:#eaffff}
+#app .refined-ws-info,#app .refined-tt-info,#app .refined-workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start;margin:16px 0}
+#app .refined-ws-info>section,#app .refined-tt-info>section,#app .refined-workspace>section{margin:0;min-width:0}
+#app .refined-ws-info #how{grid-column:1;grid-row:1}
+#app .refined-ws-info .why-hd{grid-column:2;grid-row:1}
+#app .refined-ws-info .device-tabs{display:grid;gap:8px;margin:0 0 14px}
+#app #how ol{margin:14px 0;padding-left:25px}
+#app #how ol li{margin:6px 0}
+#app #how .tile{margin:12px 0}
+#app #liveMonitor{margin:12px 0 18px}
+#app #liveMonitor .stats{margin-top:9px;padding-top:9px}
+body[data-look] #app :is(#ws-packages,#tt-packages){background:transparent!important;box-shadow:none!important;border:0!important;backdrop-filter:none!important;padding:0!important;margin:24px 0}
+body[data-look] #app :is(#ws-packages,#tt-packages):after{display:none}
+#app #ws-packages>h2,#app #tt-packages>h2{margin:0 0 14px}
+#app .refined-trial{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:0 0 12px;padding:16px}
+#app .refined-trial h3{margin:0 0 5px}
+#app .refined-trial small{display:block}
+#app .refined-trial button{min-width:130px}
+#app .ws-package-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
+#app .ws-package-grid .ws-lifetime{grid-column:auto}
+#app .ws-package-grid .membership-card{min-width:0;display:flex;flex-direction:column;gap:10px;padding:20px}
+#app .ws-package-grid .membership-card button{margin-top:auto;min-height:46px}
+#app .refined-common{margin:13px 0 0;padding:14px 0 0;border-top:1px solid #fff3;text-align:left}
+#app .refined-common .feature-list{display:flex;gap:8px 20px;flex-wrap:wrap;margin:8px 0 0;padding:0}
+#app #customerSlot .google-entry{margin:10px 0 16px}
+#app .refined-workspace{grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);align-items:stretch;margin-top:10px}
+#app .refined-methods .method-grid{grid-template-columns:1fr;gap:10px}
+#app .refined-methods .method-choice{display:flex;align-items:center;justify-content:flex-start;text-align:left;gap:12px;padding:12px;min-height:60px;font-size:14px;line-height:1.4}
+#app .refined-methods .method-choice .method-symbol{flex:none}
+#app .refined-workspace #uploadPanel .audit-upload{min-height:170px}
+#app .refined-tt-info .tt-links{display:grid;margin:0;grid-template-columns:1fr;gap:12px}
+body[data-page=tt] #app .grid.packages{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto;gap:13px}
+body[data-page=tt] #app .grid.packages>.membership-card{grid-row:auto;grid-template-rows:none;grid-column:auto;display:flex;flex-direction:column;gap:10px;padding:19px}
+body[data-page=tt] #app .grid.packages>.membership-card button{margin-top:auto;min-height:46px}
+#app .membership-card .feature-list{margin-bottom:14px}
+#app .refined-workspace [hidden],#app [hidden]{display:none!important}
+#app :is(section,#customerSlot){scroll-margin-top:16px}
+#app button:focus-visible,#app a:focus-visible,header button:focus-visible{outline:2px solid #e1ffff;outline-offset:3px}
+@media(max-width:680px){
+ body[data-look="7"] :is(header,main,footer){padding-inline:14px}
+ body[data-look="7"] #app .premium-brand{padding:3px 0 13px;gap:9px;margin-bottom:9px}
+ #app .premium-brand .logo{width:46px;height:46px}
+ #app .premium-brand h1{font-size:clamp(15px,4.4vw,20px);margin:0}
+ #app .premium-brand .tag{font-size:8px;letter-spacing:1px}
+ #app .premium-brand .music-row>span,#app .premium-brand .music-row>small{font-size:10px}
+ #app .premium-brand .music-row{gap:4px}
+ #app .original-home{gap:12px;margin:0}
+ #app .jh-hero{padding:12px 0 6px;margin:12px 0 5px}
+ #app .jh-card{padding:17px;gap:0}
+ #app .jh-card .jh-features{margin:0 0 14px}
+ #app .jh-card h2{font-size:18px}
+ #app .jh-card .jh-action{min-height:46px}
+ .refined-product-hero{grid-template-columns:1fr;gap:16px;padding:4px 0 0;margin:4px 0 16px}
+ .refined-product-hero .hero-primary{gap:11px}
+ #app .refined-product-hero .editorial-hero{max-width:310px}
+ #app .refined-product-hero .comparison{max-width:245px}
+ #app .hero-quick-actions{gap:7px}
+ #app .hero-quick-actions button{padding:10px 13px;flex:1;min-width:0}
+ #app .hero-quick-actions .guide-link{flex-basis:100%;min-height:30px}
+ #app .refined-ws-info,#app .refined-tt-info,#app .refined-workspace{grid-template-columns:1fr;gap:12px;margin:12px 0}
+ #app .refined-ws-info #how,#app .refined-ws-info .why-hd{grid-column:auto;grid-row:auto}
+ #app .ws-package-grid,body[data-page=tt] #app .grid.packages{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ #app .ws-package-grid .ws-lifetime,body[data-page=tt] #app .grid.packages>.membership-card.lifetime{grid-column:1/-1}
+ #app .ws-package-grid .membership-card,body[data-page=tt] #app .grid.packages>.membership-card{padding:14px;gap:9px}
+ #app .refined-trial{padding:14px;gap:9px}
+ #app .refined-trial button{min-width:0;padding:10px 12px}
+ #app .refined-common .feature-list{display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;font-size:13px}
+ #app .refined-workspace{align-items:stretch}
+ #app .refined-methods .method-choice{min-height:55px}
+ #app .refined-workspace #uploadPanel .audit-upload{min-height:145px}
+ #app .membership-card button{white-space:normal}
+}
+@media(max-width:370px){
+ #app .premium-brand .music-row>span{display:none}
+ #app .jh-card{padding:14px}
+ #app .refined-trial{align-items:flex-start;flex-direction:column}
+ #app .refined-trial button{width:100%}
+}
+/* Keep comparable values on the same alignment line rather than reserving rows for promotion badges. */
+#app .refined-price-line{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;margin:7px 0}
+#app .refined-price-line .price{margin:0;text-align:left;align-self:auto;font-size:clamp(26px,4vw,34px)}
+#app .refined-price-line s{margin:0;font-size:13px;align-self:auto}
+#app .ws-package-grid .membership-card h3{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px;min-height:25px}
+#app .ws-package-grid .membership-card .ws-best-value{margin:0;font-size:10px;line-height:1.2}
+#app .ws-package-grid .membership-card .promo{margin:7px 0 0;font-size:12px}
+#app .ws-package-grid .membership-card{min-height:0}
+#app .ws-package-grid .membership-card>div{min-height:0}
+body[data-page=tt] #app .grid.packages>.membership-card>*{align-self:stretch!important;text-align:left}
+body[data-page=tt] #app .grid.packages>.membership-card>button{text-align:center}
+body[data-page=tt] #app .packages .trial-limit{font-size:clamp(21px,3vw,27px);margin:7px 0 0}
+#app .refined-methods .method-choice{display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:flex-start!important;text-align:left!important}
+#app #customerSlot .google-entry{max-width:490px;margin:10px auto 16px}
+#app .hero-quick-actions .guide-link{background:transparent!important;border:0!important;box-shadow:none!important;flex-basis:auto!important;min-height:38px;padding:6px 10px!important}
+@media(max-width:680px){
+ #app .refined-price-line{gap:2px 5px}
+ #app .refined-price-line .price{font-size:clamp(22px,6vw,29px)}
+ #app .refined-price-line s{font-size:11px}
+ #app .hero-quick-actions .guide-link{flex-basis:100%!important}
+ body[data-page=tt] #app .grid.packages>.membership-card{min-height:0}
+}
+/* Compact the service selector on phones; keep the full brand and service content. */
+@media(max-width:680px){
+ #app .jh-card{padding:14px 16px}
+ #app .jh-card p{font-size:14px;line-height:1.45;margin:0 0 7px}
+ #app .jh-card .jh-features{display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;margin:0 0 10px;padding:0}
+ #app .jh-card .jh-features li{font-size:12px;line-height:1.4;margin:0}
+ #app .jh-card .jh-kicker{margin-bottom:7px}
+ #app .jh-card .jh-action{min-height:44px}
+ #app .jh-hero{padding:6px 0 4px;margin:6px 0 3px}
+ #app .refined-methods{grid-row:1}
+}
+/* V3: wider hero artwork, no repeated hero actions, compact processing controls. */
+#app .refined-product-hero{margin:5px auto 15px;padding:4px 0;gap:clamp(12px,3vw,30px)}
+#app .refined-product-hero .editorial-hero{max-width:490px}
+#app .refined-product-hero .hero-primary{gap:0;align-self:center}
+#app .refined-methods .method-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+#app .refined-methods .method-choice{flex-direction:column!important;align-items:center!important;justify-content:center!important;text-align:center!important;gap:5px;min-height:80px;padding:8px 5px!important;font-size:12px;line-height:1.25;min-width:0;overflow-wrap:normal}
+#app .refined-methods .method-choice .method-symbol{width:34px;height:34px;font-size:24px}
+#app .refined-methods .method-hint{margin-top:8px;font-size:13px}
+@media(max-width:680px){
+ body:is([data-page=ws],[data-page=tt])[data-look="7"] main{padding-top:8px}
+ body:is([data-page=ws],[data-page=tt]) #app .premium-brand{margin-bottom:5px;padding-bottom:9px}
+ #app .refined-product-hero{margin:0 auto 12px;padding:0;gap:8px;grid-template-columns:1fr}
+ #app .refined-product-hero .editorial-hero{max-width:none;width:100%}
+ #app .refined-product-hero .comparison{max-width:245px}
+ body:is([data-page=ws],[data-page=tt]) #app section{margin-block:10px}
+ #app .refined-workspace{gap:9px;margin:8px 0}
+ #app .refined-workspace>section{margin:0}
+ #app .refined-methods .method-choice{min-height:78px;font-size:12px}
+ #app .refined-workspace #uploadPanel .audit-upload{min-height:120px}
+ #app #customerSlot .google-entry{margin:6px auto 10px}
+}
