@@ -1,0 +1,11 @@
+Fix 3: based on Fix 2. Open index.html?audit=1 to enable sample video and simulated job stages. Default site hides workflow and disables actual processing until backend integration. No uploads, payments, real downloads or trial deduction in simulation. Use Simulate processing error before Continue to test failure. Browser/device media testing still required. Admin unchanged except cache version. Do not publish audit build as production.
+
+Fix 4: localized landing card kickers/features and added original logo/tagline to admin header. Reduced Compression wording avoids a guarantee. Browser visual/playback retest pending.
+
+Fix 5: Seven approved UI changes applied. Audit-only simulated Google account; no real authentication. Browser/device playback and backend remain unverified.
+
+Fix 6: WS editorial headline and four independently animated pink butterflies across WS/TikTok. Anchors follow rendered letters; English uses equivalent translated word anchors. Reduced-motion respected. Device visual/playback testing pending.
+
+Fix 7: Audit TikTok sign-in required to simulate processing; trial remaining 3/3 to 0/3, only successful jobs deduct. Package switcher changes limits and review tag; separate simulated reviews per package, reset clears all. Audit state is in memory, reload resets it. Production still requires authentication, processing and review APIs. Browser end-to-end testing pending.
+
+Fix 10: Admin route /joyniky/ (directory index). Old admin.html removed. Static hosting only; admin authentication and authorization require backend implementation.
