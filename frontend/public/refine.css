@@ -109,7 +109,7 @@ body[data-page=tt] #app .grid.packages>.membership-card button{margin-top:auto;m
 #app .refined-price-line s{margin:0;font-size:13px;align-self:auto}
 #app .ws-package-grid .membership-card h3{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px;min-height:25px}
 #app .ws-package-grid .membership-card .ws-best-value{margin:0;font-size:10px;line-height:1.2}
-#app .ws-package-grid .membership-card .promo{margin:7px 0 0;font-size:12px}
+#app .ws-package-grid .membership-card .promo{margin:7px 0 0;font-size:11px;line-height:1.35;font-weight:700;color:#ffb4ab;overflow-wrap:anywhere}
 #app .ws-package-grid .membership-card{min-height:0}
 #app .ws-package-grid .membership-card>div{min-height:0}
 body[data-page=tt] #app .grid.packages>.membership-card>*{align-self:stretch!important;text-align:left}
