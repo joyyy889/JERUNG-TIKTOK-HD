@@ -8,6 +8,7 @@ import {rateLimit} from 'express-rate-limit';
 import {OAuth2Client} from 'google-auth-library';
 import mysql from 'mysql2/promise';
 import {mountHD} from './routes.mjs';
+import {mountSmartReviews,readySecret} from './smart-review.mjs';
 
 const origin = new URL(process.env.PUBLIC_ORIGIN);
 if (origin.protocol !== 'https:' || origin.href !== origin.origin + '/') {
@@ -156,6 +157,14 @@ app.get(['/joyniky','/joyniky/','/joyniky/index.html'], (req,res) => {
 app.use('/api/hd/checker', limit(30, 60*1000));
 mountHD(app,{pool,publicOrigin:origin.origin,authenticate:identity,
   defaultReferral:process.env.DEFAULT_PAYMENT_REFERRAL,googleLogin:oauthReady ? '/auth/google' : null});
+// Optional bridge: check the migration without blocking the rest of the site.
+if (readySecret(process.env.REVIEW_BRIDGE_SECRET)) {
+  try {
+    for (const table of ['review_subjects','review_tokens','reviews','ws_review_callbacks','ws_review_nonces'])
+      await pool.query('SELECT 1 FROM '+table+' LIMIT 1');
+    mountSmartReviews(app,{pool,publicOrigin:origin.origin,secret:process.env.REVIEW_BRIDGE_SECRET});
+  } catch { console.error('WS review bridge disabled: review schema migration required'); }
+}
 app.use(['/api','/auth'], (_req,res) => res.sendStatus(404));
 app.use(express.static(fileURLToPath(new URL('../site/', import.meta.url)),{dotfiles:'deny'}));
 app.use((_req,res) => res.sendStatus(404));

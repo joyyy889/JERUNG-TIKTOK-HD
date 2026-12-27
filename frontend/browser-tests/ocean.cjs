@@ -25,7 +25,7 @@ async function run(){
  const origin='http://127.0.0.1:'+server.address().port;
  const browser=await (browserName==='webkit'?webkit:chromium).launch(browserName==='chromium'&&process.env.OCEAN_CHROMIUM?{executablePath:process.env.OCEAN_CHROMIUM,args:['--no-sandbox']}:{});
  try {
- const calls=[];let account={login:'/auth/google'},fail=false;
+ const calls=[];const reviewToken='A'.repeat(43)+'.'+'b'.repeat(64);let reviewOpened=0,reviewSubmitted=0;let account={login:'/auth/google'},fail=false;
  const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
  const page=await context.newPage();const errors=[];page.on('pageerror',err=>errors.push(err.message));
  await page.route('**/*',async route=>{
@@ -40,6 +40,13 @@ async function run(){
      case '/api/hd/checker':return json({username:'test',stats:{views:10,likes:1,comments:1,shares:1,saves:1,engagement:30},technical:null});
      case '/api/hd/process':return route.fulfill({status:200,contentType:'application/x-ndjson',body:fail?'{"error":true}\n':'{"percent":42}\n{"download":"/download/fixture"}\n'});
      case '/api/hd/recipient':return json({recipient:'Test recipient',whatsapp:'60000000000',qr:'/assets/logo.jpg',revision:1,referral:'fixture'});
+     case '/api/ws/reviews/me':
+       if(route.request().headers().authorization!=='Bearer '+reviewToken)return json({},403);
+       if(route.request().method()==='POST'){reviewSubmitted++;return route.fulfill({status:204,body:''})}
+       return json({packageId:'monthly',displayName:'Tester',rating:null,comment:'',editing:false});
+     case '/api/ws/reviews/opened':
+       if(route.request().method()!=='POST'||route.request().headers().authorization!=='Bearer '+reviewToken)return json({},403);
+       reviewOpened++;return route.fulfill({status:204,body:''});
      case '/api/ws/reviews':case '/api/tt/reviews':return json({reviews:[],average:null,total:0,more:false});
      default:return json({},403);
    }
@@ -179,6 +186,33 @@ async function run(){
    await click('#language');await noOverflow();await checkWsPrices();await checkWsFeatures();await click('#language');
    await click('#back');await click('[data-action="go:tt"]');
  }
+ // Deep link opens the correct page/form but preview and scripted input do not acknowledge it.
+ for(const width of [390,1440]){
+   await page.setViewportSize({width,height:844});
+   await page.goto(origin+'/#ws-review='+reviewToken);
+   await page.locator('#live-reviews .review-form').waitFor();
+   await waitText('#live-reviews .review-form','Monthly User');
+   assert.equal(await page.evaluate(()=>location.hash),'');
+   assert.equal(await page.evaluate(()=>document.body.dataset.page),'ws');
+   await page.waitForFunction(()=>{
+     const r=document.querySelector('#live-reviews [data-review-action]').getBoundingClientRect();
+     return r.bottom>0&&r.top<innerHeight;
+   });
+   const before=reviewOpened;
+   await page.locator('.review-form input[name="displayName"]').dispatchEvent('pointerdown');
+   assert.equal(reviewOpened,before);
+   await Promise.all([
+     page.waitForResponse(resp=>resp.url().endsWith('/api/ws/reviews/opened')),
+     page.locator('.review-form input[name="displayName"]').click()
+   ]);
+   assert.equal(reviewOpened,before+1);
+   await page.locator('.review-form .review-stars label').filter({hasText:'5 ★'}).click();
+   assert.ok(await page.locator('.review-form input[name="rating"][value="5"]').isChecked());
+   await click('.review-form button[type="submit"]');
+   await waitText('#live-reviews [data-review-action]','Review saved.');
+   await noOverflow();
+ }
+ assert.equal(reviewSubmitted,2);
  assert.deepEqual(errors,[]);
  console.log(browserName+': passed responsive layout, reduced motion, navigation, live API wiring, packages, tutorial, metadata, processing success/retry/download, guide, checkout and checker smoke tests');
  }finally{await browser.close();server.close()}

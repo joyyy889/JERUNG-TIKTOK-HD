@@ -11,13 +11,14 @@ WORKDIR /app
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
-COPY frontend/server/ ./server/
-COPY frontend/public/ ./site/
+COPY frontend/server/ ./frontend/server/
+COPY reviews/store.mjs ./reviews/
+COPY frontend/public/ ./frontend/site/
 # The admin page is served only through the guarded /joyniky/ route.
-COPY frontend/public/joyniky/index.html ./admin/index.html
-RUN rm -rf ./site/joyniky
+COPY frontend/public/joyniky/index.html ./frontend/admin/index.html
+RUN rm -rf ./frontend/site/joyniky
 
 ENV NODE_ENV=production
 EXPOSE 8080
 USER node
-CMD ["node","server/app.mjs"]
+CMD ["node","frontend/server/app.mjs"]
