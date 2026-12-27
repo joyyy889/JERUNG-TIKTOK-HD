@@ -85,7 +85,7 @@ async function run(){
  account={email:'test@example.invalid',now:Date.now(),processing:true,usage:{plan:'trial',remaining:3,resetAt:null}};
  await page.reload();await click('[data-action="go:tt"]');await waitText('#usage','3/3');
  await click('[data-action="method:resolution"]');
- assert.ok(await page.locator('#target option[value="2160p"]').isDisabled());
+ assert.equal(await page.locator('#target option[value="2160p"]').evaluate(option=>option.disabled),true,'4K option must be disabled on Trial');
  await page.locator('#videoFile').setInputFiles(sample);
  await page.locator('#fileMetadata').filter({hasText:'Video Codec'}).waitFor();
  await page.locator('[data-action="startJob"]:enabled').waitFor();
