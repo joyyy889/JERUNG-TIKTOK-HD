@@ -206,7 +206,8 @@ async function run(){
      page.locator('.review-form input[name="displayName"]').click()
    ]);
    assert.equal(reviewOpened,before+1);
-   await page.locator('.review-form input[name="rating"][value="5"]').check();
+   await page.locator('.review-form .review-stars label').filter({hasText:'5 ★'}).click();
+   assert.ok(await page.locator('.review-form input[name="rating"][value="5"]').isChecked());
    await click('.review-form button[type="submit"]');
    await waitText('#live-reviews [data-review-action]','Review saved.');
    await noOverflow();
