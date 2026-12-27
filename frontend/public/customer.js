@@ -2,13 +2,23 @@ const referral = new URLSearchParams(location.search).get('ref');
 const refQuery = referral === null ? '' : '?ref='+encodeURIComponent(referral);
 let customer, clockOffset = 0, monitorTimer, accountTimer, submitting = false;
 function whyHD(service) {
-  const w=service==='ws';
-  return `<section class="why-hd"><h2>Why JERUNG HD?</h2>
-  <h3>${w?tr('Clear in your gallery, blurry on Status?','Galeri jelas, status pecah?'):tr('Shot in 4K, still blurry?','Dah rakam 4K, masih blur?')}</h3>
-  <p>${w?tr('WhatsApp can compress a video to under 10 MB, softening fine details on Status.','WhatsApp boleh compress video asal hingga bawah 10 MB. Video yang cantik pun boleh jadi kabur dan pecah bila upload ke status.'):tr('TikTok transcodes uploads for playback. Compression can reduce sharpness.','TikTok akan transcode (compress) video asal bila upload. Video pun boleh jadi kabur dan pecah.')}</p>
-  <strong>${tr('How does Jerung HD help?','Apa yang Jerung HD boleh bantu?')}</strong>
-  <div>${tr('Preserve original resolution','Kekalkan resolusi asal')}</div><div>${tr('Retain fine details','Kekalkan detail asal')}</div><div>${tr('Avoid extra compression','Elakkan compression tambahan')}</div>
-  <small>${tr('For compatible files. Platforms may still compress uploads.','Untuk video yang serasi. Platform masih boleh memampatkan video.')}</small></section>`
+ const w=service==='ws';
+ const icons=['<rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 12h6M12 9v6M2 7V2h5m10 0h5v5M2 17v5h5m10 0h5v-5"/>','<path d="M12 2 3 6v6c0 5 5 9 9 10 4-1 9-5 9-10V6zM8 12l3 3 5-6"/>',w?'<path d="M3 19c0-8 4-11 11-11V3l8 8-8 8v-5c-5 0-8 2-11 5z"/>':'<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M19 5l-2 2"/>'];
+ const items=w?[
+ [tr('Preserve original details','Kekalkan detail asal'),tr('Avoid unnecessary re-encoding when compatible.','Elakkan pengekodan semula yang tidak perlu untuk fail serasi.')],
+ [tr('Status-ready video','Video sedia untuk Status'),tr('Optimized for WhatsApp Status compatibility.','Dioptimumkan untuk keserasian WhatsApp Status.')],
+ [tr('Send. Forward. Done.','Hantar. Forward. Siap.'),tr('Forward directly to Status without saving back to Gallery.','Forward terus ke Status tanpa simpan semula ke galeri.')]
+ ]:[
+ [tr('Preserve original resolution','Kekalkan resolusi asal'),tr('Retain more of the original fine details.','Kekalkan lebih banyak detail asal video.')],
+ [tr('Avoid extra compression','Elakkan compression tambahan'),tr('Stream copy compatible videos without unnecessary re-encoding.','Stream copy video serasi tanpa pengekodan semula yang tidak perlu.')],
+ [tr('Intelligent HDR processing','Pemprosesan HDR pintar'),tr('Handle supported HDR videos according to the selected method.','Urus video HDR yang disokong mengikut kaedah pilihan.')]
+ ];
+ return `<section class="why-hd why-editorial"><h2>${w?tr('WHY JERUNG WS HD?','KENAPA JERUNG WS HD?'):tr('WHY JERUNG TIKTOK HD?','KENAPA JERUNG TIKTOK HD?')}</h2>
+ <h3>${w?tr('Clear in Gallery.','Jelas dalam galeri.'):tr('Shot in 4K.','Dah rakam 4K.')}<span>${w?tr('Blurry on Status?','Pecah di Status?'):tr('Still blurry?','Masih pecah?')}</span></h3>
+ <p class="why-reason">${w?tr('WhatsApp can compress videos uploaded directly from Gallery, reducing bitrate, clarity and fine details.','WhatsApp boleh compress video yang di-upload terus dari galeri, mengurangkan bitrate, ketajaman dan detail asal.'):tr('TikTok re-encodes uploaded videos for playback. This can reduce sharpness, fine details and overall visual quality.','TikTok mengekod semula video untuk playback. Proses ini boleh mengurangkan ketajaman, detail dan kualiti visual.')}</p>
+ <h4>${tr('How JERUNG HD helps','Bagaimana JERUNG HD membantu')}</h4>
+ <ul class="why-features">${items.map(([title,desc],i)=>`<li><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${icons[i]}</svg><div><b>${title}</b><p>${desc}</p></div></li>`).join('')}</ul>
+ <small>${tr('For compatible files. Platforms may still compress uploads.','Untuk video yang serasi. Platform masih boleh memampatkan video.')}</small></section>`;
 }
 function liveMonitor(data) {
   const status = !data ? tr('Unavailable','Tidak tersedia') : data.online ? tr('Online','Dalam talian') : tr('Offline','Luar talian');

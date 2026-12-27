@@ -1,0 +1,382 @@
+/* Ambient ocean: matte depth, carefully placed accent edges, no backdrop blur. */
+body[data-look="7"].ambient-ocean {
+  --sea: radial-gradient(ellipse at 92% -7%,#237b8d 0%,transparent 56%),
+         radial-gradient(ellipse at -15% 82%,#0b5361 0%,transparent 55%),
+         linear-gradient(160deg,#0b3347 0%,#092333 53%,#071926 100%);
+  --panel:linear-gradient(145deg,#183e50,#102d3e 62%,#0d2535);
+  --edge:#78b9ce45;--depth:0 4px 12px #05162228;
+  --r:19px;--br:14px;
+  background:var(--sea)!important;
+  background-attachment:scroll!important;
+}
+body.ambient-ocean #ocean {background:transparent!important;filter:none!important;opacity:1!important}
+body[data-look].ambient-ocean :is(header,#app,#foot),
+body[data-look].ambient-ocean :is(header,#app,#foot) *{
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important
+}
+body[data-look].ambient-ocean header{
+  background:#0b2c3bea!important;border-bottom:1px solid #7dbbca32
+}
+body[data-look].ambient-ocean #app :is(section,.jh-card,.membership-card,#jobPanel){
+  background:linear-gradient(135deg,#194353,#112e3e 65%,#0f2938)!important;
+  border:1px solid #76c6d44a!important;border-radius:19px!important;
+  box-shadow:0 3px 10px #020f2030!important;
+}
+body[data-look].ambient-ocean #app .jh-card{border-top-color:color-mix(in srgb,var(--accent) 67%,transparent)!important}
+body[data-look].ambient-ocean #app :is(.jh-card,section,.membership-card):after{
+  background:none!important;content:none!important
+}
+body[data-look].ambient-ocean #app :is(.tile,.membership-card,.audit-upload,section section):not(.active,[aria-pressed="true"]){
+  background:linear-gradient(155deg,#173b4a,#102c3a)!important;
+  border:1px solid #6eaaba42!important;box-shadow:none!important;border-radius:13px!important
+}
+body[data-look].ambient-ocean #app :is(.tile.active,[aria-pressed="true"].method-choice){
+  background:#1c4c5b!important;border:1px solid var(--accent,#65e1ff)!important;
+  box-shadow:inset 0 0 0 1px var(--accent,#65e1ff)!important
+}
+body[data-look].ambient-ocean #app .membership-card.lifetime{
+  border-color:#60a7b8a0!important;background:linear-gradient(145deg,#1c4653,#102d3d)!important
+}
+body[data-look].ambient-ocean #app :is(.primary,.jh-action):not(:disabled){
+  background:linear-gradient(110deg,color-mix(in srgb,var(--accent,#65e1ff) 78%,white),var(--accent,#65e1ff))!important;
+  box-shadow:none!important;border:1px solid #c8ffff55!important;border-radius:16px!important
+}
+body[data-look].ambient-ocean #app :is(#ws-packages,#tt-packages){
+ background:transparent!important;border:0!important;box-shadow:none!important
+}
+body[data-look].ambient-ocean #app :is(.jh-card,.membership-card) small{color:#d4e5eb}
+.ambient-bubble{
+  position:absolute;bottom:-24px;width:var(--bubble-size);height:var(--bubble-size);border:1px solid #a2d9e747;
+  background:#c1f8ff06;border-radius:50%;pointer-events:none;
+  animation:ambientRise var(--duration) linear var(--delay) infinite;
+}
+@keyframes ambientRise{from{transform:translate3d(0,0,0);opacity:0} 10%{opacity:.75} 88%{opacity:.45} to{transform:translate3d(12px,-108vh,0);opacity:0}}
+.ambient-peek-host{overflow:visible!important}
+.ambient-peek{
+  position:absolute;top:-33px;right:15px;width:66px;height:33px;z-index:1;
+  overflow:hidden;pointer-events:none;contain:layout paint; /* clip at the card's top edge */
+}
+.ambient-peek svg{
+  display:block;width:66px;height:58px;transform:translateY(34px);
+  animation:sharkPeek 3.2s ease-in-out both;pointer-events:none;
+}
+.ambient-peek svg *{animation:none!important}
+@keyframes sharkPeek{0%{transform:translateY(35px);opacity:0} 19%{transform:translateY(-1px);opacity:1} 38%{transform:translateY(1px)} 60%{transform:translateY(-2px)} 78%{transform:translateY(0)} 100%{transform:translateY(35px);opacity:0}}
+body.ambient-paused .ambient-bubble{animation-play-state:paused!important}
+body.ambient-still .ambient-bubble{animation:none!important;display:none}
+body.ambient-still .ambient-peek,body.ambient-still .headline-butterfly{animation:none!important}
+body.ambient-still .headline-butterfly *{animation:none!important}
+@media(prefers-reduced-motion:reduce){.ambient-bubble,.ambient-peek{display:none!important}.headline-butterfly *{animation:none!important}}
+/* V5: shafts of shallow-water light, specific accent seams and luminous surfaces. */
+body[data-look="7"].ambient-ocean{
+ --sea:radial-gradient(ellipse at 83% 4%,#378f9c 0%,transparent 39%),
+       radial-gradient(ellipse at 6% 32%,#146e86 0%,transparent 37%),
+       radial-gradient(ellipse at 89% 72%,#257e86 0%,transparent 36%),
+       linear-gradient(155deg,#12485f 0%,#0d344a 40%,#0e3b4c 69%,#0b2537 100%);
+ --edge:#82d7e07a;
+}
+body.ambient-ocean #ocean{background:var(--sea)!important}
+body[data-look].ambient-ocean header{background:#123c4fe8!important;border-bottom:1px solid #8bdded66}
+body[data-look].ambient-ocean #app :is(section,.jh-card,.membership-card,#jobPanel){
+ background:linear-gradient(138deg,#255467,#1b4052 44%,#123445)!important;
+ border-color:#76cdd16e!important;
+ border-top-color:#a6e7ee99!important;
+ box-shadow:inset 0 1px #b9ffff18,0 3px 12px #05202c32!important;
+}
+body[data-look].ambient-ocean #app .jh-card{border-top-color:var(--accent,#65e1ff)!important}
+body[data-look].ambient-ocean #app :is(.tile,.membership-card,.audit-upload,section section):not(.active,[aria-pressed="true"]){
+ background:linear-gradient(145deg,#245363,#183c4e)!important;border-color:#7fbdce62!important
+}
+body[data-look].ambient-ocean #app .membership-card.lifetime{border-top-color:#8af4ed!important;background:linear-gradient(135deg,#2c6570,#184452 65%,#143747)!important}
+body[data-look].ambient-ocean #app :is(.tile.active,[aria-pressed="true"].method-choice){
+ background:linear-gradient(145deg,#367887,#255768)!important;border-color:#8befff!important
+}
+body[data-look].ambient-ocean #app :is(#ws-packages,#tt-packages){background:transparent!important;border:0!important;box-shadow:none!important}
+.ambient-bubble{border-color:#a8f1f67a;background:#b3f3f80c}
+/* Only one character is animated per reveal. Each action has its own visual pose or movement. */
+.ambient-peek{top:-50px;width:76px;height:50px;right:14px}
+.ambient-peek svg{width:76px;height:67px;animation:peekSmile 3.8s ease-in-out both;transform:translateY(52px)}
+@keyframes peekSmile{0%,100%{transform:translateY(52px);opacity:0}18%,82%{transform:translateY(-5px);opacity:1}43%{transform:translateY(-7px)}}
+.ambient-peek.peek-wave .v45wave{transform-box:fill-box;transform-origin:12% 83%;animation:peekWaving .45s 0.75s ease-in-out 5 alternate!important}
+@keyframes peekWaving{from{transform:rotate(-14deg)}to{transform:rotate(24deg)}}
+.ambient-peek.peek-wink svg{animation:peekWink 3.8s ease-in-out both}
+@keyframes peekWink{0%,100%{transform:translateY(52px);opacity:0}18%,82%{transform:translateY(-5px) rotate(-4deg);opacity:1}48%{transform:translateY(-8px) rotate(5deg)}}
+.ambient-peek .peek-heart-symbol{transform-box:fill-box;transform-origin:center;animation:peekHeart .65s .6s ease-in-out 4 alternate!important}
+@keyframes peekHeart{from{transform:scale(.7);opacity:.65}to{transform:scale(1.18);opacity:1}}
+.ambient-peek.peek-double svg{animation:peekDouble 3.8s ease-in-out both}
+@keyframes peekDouble{0%,100%{transform:translateY(52px);opacity:0}16%,32%,58%,82%{transform:translateY(-5px);opacity:1}43%{transform:translateY(26px);opacity:1}}
+/* Direct upload row, not a big empty drop-zone. */
+body[data-look].ambient-ocean #app #uploadPanel label.audit-upload{
+ display:flex;flex-direction:row;align-items:center;justify-content:flex-start;text-align:left;gap:12px;
+ min-height:0!important;padding:12px!important;border:1px dashed #91dfffaa!important
+}
+#app #uploadPanel .upload-copy{display:flex;flex-direction:column;gap:3px;min-width:0}
+#app #uploadPanel .audit-upload .upload-icon{font-size:24px;color:#abf4ff;margin:0;flex-shrink:0;width:38px;height:38px;border-radius:10px;display:grid;place-items:center;background:#72dae31c}
+#app #uploadPanel .audit-upload strong{background:none;color:#f3ffff;padding:0;border-radius:0;font-size:15px;line-height:1.35}
+#app #uploadPanel .audit-upload small{font-size:12px;color:#d0e5e9}
+#app #uploadPanel .files-tip{margin:9px 0 10px;font-size:12px;line-height:1.45}
+#app #uploadPanel #meta:empty{display:none}
+#app #uploadPanel #uploadNote{display:block;margin:6px 0 0;font-size:12px}
+#app #uploadPanel .change-video{width:auto;margin:5px 0 8px;padding:8px 12px;font-size:13px}
+#app #uploadPanel [data-action="startJob"]{margin:0;min-height:44px}
+#app .refined-product-hero .comparison{max-width:310px}
+#app .refined-product-hero .comparison .wipe{max-height:none}
+@media(max-width:680px){
+ #app .refined-product-hero .comparison{max-width:min(73vw,34svh);width:100%}
+ #app .refined-workspace #uploadPanel{padding:14px}
+}
+/* Wider thumbnail-style comparison on phone screens; identical crop for both videos. */
+@media(max-width:680px){
+ #app .refined-product-hero .comparison{max-width:min(76vw,380px);width:100%}
+ #app .refined-product-hero .comparison .wipe{aspect-ratio:4/5;max-height:none}
+ #app .refined-product-hero .comparison .wipe video{object-fit:cover;object-position:50% 50%}
+}
+
+/* Post-processing instructions: compact disclosure, expanded on completed job. */
+#app #postProcessGuide{padding:0;overflow:hidden;margin:12px 0}
+#app #postProcessGuide summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:17px 18px;cursor:pointer;min-height:64px}
+#app #postProcessGuide summary::-webkit-details-marker{display:none}
+#app #postProcessGuide summary strong{font-size:16px;display:block;color:#effdff}
+#app #postProcessGuide summary small{font-size:13px;display:block;margin-top:3px;color:#c1dce4}
+#app #postProcessGuide .guide-chevron{width:10px;height:10px;border-right:2px solid #81e6ed;border-bottom:2px solid #81e6ed;transform:rotate(45deg);margin-right:3px;flex:none}
+#app #postProcessGuide details[open] .guide-chevron{transform:rotate(225deg)}
+#app #postProcessGuide ol{margin:0 18px 18px;padding:12px 8px 0 26px;border-top:1px solid #94dbe333}
+#app #postProcessGuide li{padding:6px 0 9px 4px}
+#app #postProcessGuide li::marker{font-weight:700;color:#73e8dc}
+#app #postProcessGuide li strong{font-size:14px;color:#f3fcff}
+#app #postProcessGuide li p{font-size:13px;line-height:1.5;margin:2px 0 0;color:#c4dce5}
+#app .refined-workspace{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+@media(max-width:680px){#app .refined-workspace{grid-template-columns:1fr}}
+
+/* Selected-plan edge tracing: modest, localized, only animating when visible. */
+#app .neon-plan{--neon:#69e1ff;position:relative}
+#app .neon-plan.neon-mint{--neon:#6efbc0}
+#app .neon-plan.neon-gold{--neon:#ffdc88}
+body[data-look].ambient-ocean #app .membership-card.neon-plan{border-color:color-mix(in srgb,var(--neon) 66%,#244653)!important}
+#app .package-trace{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:2}
+#app .package-trace rect{width:calc(100% - 2px);height:calc(100% - 2px);fill:none;stroke:var(--neon);vector-effect:non-scaling-stroke;stroke-width:1.4}
+#app .package-trace .trace-base{opacity:.35}
+#app .package-trace .trace-pulse{stroke:#f2ffff;stroke:var(--neon);stroke-width:2.3;stroke-dasharray:13 87;stroke-dashoffset:0;stroke-linecap:round;animation:packageOrbit 6.4s linear infinite;animation-play-state:paused}
+#app .neon-visible .trace-pulse{animation-play-state:running}
+@keyframes packageOrbit{to{stroke-dashoffset:-100}}
+body.ambient-still #app .trace-pulse,body.ambient-paused #app .trace-pulse{animation-play-state:paused!important;opacity:.5}
+@media(prefers-reduced-motion:reduce){#app .package-trace .trace-pulse{animation:none!important}}
+/* Flat 2-D shark reveals: clip at the seam, never cover package actions. */
+.ambient-peek-host{position:relative;overflow:visible!important}
+.ambient-peek.peek-edge-top{top:-40px;height:40px;width:64px;right:12px}
+.ambient-peek.peek-edge-top svg{width:64px;height:56px}
+.ambient-peek:is(.peek-edge-left,.peek-edge-right){top:var(--peek-offset);width:calc(var(--peek-outside) + 5px);height:61px;right:auto;overflow:hidden;z-index:3}
+.ambient-peek.peek-edge-left{left:calc(-1 * var(--peek-outside))}
+.ambient-peek.peek-edge-right{left:auto;right:calc(-1 * var(--peek-outside))}
+.ambient-peek:is(.peek-edge-left,.peek-edge-right) svg{width:64px;height:56px;max-width:none;position:absolute;top:3px;animation:sidePeek 3.8s ease-in-out both!important}
+.ambient-peek.peek-edge-left svg{left:0;--hide-shark:66px;--show-shark:0px}
+.ambient-peek.peek-edge-right svg{right:0;--hide-shark:-66px;--show-shark:0px}
+.ambient-peek:is(.peek-edge-left,.peek-edge-right).peek-double svg{animation:sideDouble 3.8s ease-in-out both!important}
+.ambient-peek:is(.peek-edge-left,.peek-edge-right).peek-wink svg{animation:sideWink 3.8s ease-in-out both!important}
+@keyframes sidePeek{0%,100%{transform:translateX(var(--hide-shark));opacity:0}20%,80%{transform:translateX(var(--show-shark));opacity:1}48%{transform:translateX(var(--show-shark)) translateY(-3px)}}
+@keyframes sideDouble{0%,100%{transform:translateX(var(--hide-shark));opacity:0}17%,32%,59%,82%{transform:translateX(var(--show-shark));opacity:1}43%{transform:translateX(calc(var(--hide-shark) * .48));opacity:1}}
+@keyframes sideWink{0%,100%{transform:translateX(var(--hide-shark));opacity:0}20%,80%{transform:translateX(var(--show-shark));opacity:1}48%{transform:translateX(var(--show-shark)) rotate(-7deg)}}
+/* Upload: bright ice cyan button and outline, distinct from reference layout. */
+body[data-look].ambient-ocean #app #uploadPanel{--upload-ice:#80efff;border-color:#8de8f5a0!important}
+body[data-look].ambient-ocean #app #uploadPanel label.audit-upload{border:1.5px solid var(--upload-ice)!important;background:#102e40!important;padding:14px!important;gap:11px;flex-wrap:wrap;box-shadow:inset 0 0 0 1px #80efff15!important;cursor:pointer}
+#app #uploadPanel .audit-upload .upload-icon{width:40px;height:40px;border-radius:11px;color:#052c3f;background:var(--upload-ice)}
+#app #uploadPanel .upload-copy{flex:1;min-width:125px}
+#app #uploadPanel .audit-upload .upload-copy strong{font-size:16px;letter-spacing:-.2px}
+#app #uploadPanel .audit-upload .upload-copy small{font-size:13px;color:#c8e5ec}
+#app #uploadPanel .upload-cta{display:inline-flex;justify-content:center;align-items:center;min-height:42px;border-radius:10px;background:var(--upload-ice);color:#092b3f;font-size:14px;font-weight:750;padding:9px 15px;white-space:nowrap}
+#app #uploadPanel .files-tip{display:flex;align-items:flex-start;gap:10px;background:#123f50;border:1px solid #88dce15e;border-radius:11px;padding:11px 12px;margin:12px 0;color:#e0f6fc;font-size:13px;line-height:1.5}
+#app #uploadPanel .files-tip svg{flex:none;color:#8eeaff;margin-top:2px}
+#app #uploadPanel .files-tip strong{font-size:14px;color:#a7f3ff}
+#app #uploadPanel .files-tip p{margin:4px 0 0}
+body[data-look].ambient-ocean #app #uploadPanel :is(.change-video,[data-action="sample"]){border-color:#83e8f3!important;color:#b8f5ff!important}
+body[data-look].ambient-ocean #app #uploadPanel [data-action="startJob"]:not(:disabled){background:var(--upload-ice)!important;color:#092b3f!important}
+#app #uploadPanel:focus-within label.audit-upload{outline:2px solid #d8ffff;outline-offset:2px}
+@media(max-width:420px){#app #uploadPanel .upload-cta{width:100%}}
+/* Guide typography: fewer visual interruptions, clear actionable words. */
+#app #postProcessGuide .guide-intro{padding:13px 18px 0;font-size:17px;font-weight:700;color:#f2fdff;border-top:1px solid #8bdfe333}
+#app #postProcessGuide ol{border-top:0;margin:0 17px 18px;padding:8px 2px 0 25px}
+#app #postProcessGuide li{padding:10px 0 12px 3px}
+#app #postProcessGuide li::marker{font-size:16px;color:#8ff0ef}
+#app #postProcessGuide li strong{font-size:16px;line-height:1.4;color:#f2ffff}
+#app #postProcessGuide li p{font-size:15px;line-height:1.55;color:#d6eaf0;margin-top:4px}
+#app #postProcessGuide .guide-highlight{color:#a7f6c6;font-weight:750}
+#app #postProcessGuide .guide-link{color:#a5f4ff;text-decoration:underline;text-underline-offset:3px;font-weight:700}
+#app #postProcessGuide .guide-login{display:inline-flex;align-items:center;padding:11px 15px;background:#8aefff;color:#092c40;border-radius:10px;min-height:44px;margin-top:11px;font-weight:750;font-size:14px}
+#app #postProcessGuide .guide-devices{display:grid;gap:8px;margin-top:12px}
+#app #postProcessGuide .guide-device{display:flex;align-items:flex-start;gap:10px;padding:11px 12px;background:#102f40;border:1px solid #78d8e44d;border-radius:11px}
+#app #postProcessGuide .guide-device svg{width:25px;height:25px;flex:none;color:#98f3ff;margin-top:1px}
+#app #postProcessGuide .guide-device strong{font-size:15px}
+#app #postProcessGuide .guide-note{margin-top:10px;padding:10px 12px;border-left:2px solid #ffd68a;background:#493e2b55;border-radius:0 8px 8px 0;color:#f6e7c4;font-size:14px;line-height:1.55}
+@media(min-width:800px){#app #postProcessGuide .guide-devices{grid-template-columns:1fr 1fr}}
+
+/* Long chasing neon trace; one static outline plus graduated tail and leading tip. */
+#app .neon-plan.neon-trial{--neon:#a8ffe6;isolation:isolate;overflow:visible!important}
+body[data-look].ambient-ocean #app .ws-trial.neon-plan{border-color:#7af0c9!important;background:linear-gradient(120deg,#225b5b,#204b59 72%,#235e60)!important;box-shadow:0 0 19px #56f5bd46,0 0 34px #5decb721,inset 0 1px #c2ffe947!important}
+#app .neon-trial:before{content:"";position:absolute;inset:-16px -7px;background:radial-gradient(ellipse at 74% 50%,#64ffce55,transparent 65%);z-index:-1;pointer-events:none;border-radius:23px}
+body[data-look].ambient-ocean #app .neon-trial button{background:#a7ffe0!important;color:#083c36!important;border:1px solid #d4fff5!important;box-shadow:0 0 13px #8dffcd66!important;font-weight:800}
+#app .package-trace :is(.trace-tail,.trace-pulse,.trace-head){stroke-linecap:round;animation:packageOrbit 6.4s linear infinite;animation-play-state:paused}
+#app .package-trace .trace-tail{stroke-dasharray:72 28;stroke-width:1.9;opacity:.48}
+#app .package-trace .trace-pulse{stroke-dasharray:49 51;stroke-width:2.2;opacity:.88;animation-delay:-1.472s}
+#app .package-trace .trace-head{stroke-dasharray:17 83;stroke-width:2.6;stroke:color-mix(in srgb,var(--neon) 55%,white);opacity:1;animation-delay:-3.52s}
+#app .neon-visible .package-trace :is(.trace-tail,.trace-pulse,.trace-head){animation-play-state:running}
+body.ambient-still #app .package-trace :is(.trace-tail,.trace-pulse,.trace-head),body.ambient-paused #app .package-trace :is(.trace-tail,.trace-pulse,.trace-head){animation-play-state:paused!important}
+@media(prefers-reduced-motion:reduce){#app .package-trace :is(.trace-tail,.trace-pulse,.trace-head){animation:none!important}}
+/* In-place support disclosure, no separate page or intrusive modal. */
+#app #ttSupport{padding:0;margin:12px 0}
+#app #ttSupport summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;min-height:54px;cursor:pointer;list-style:none}
+#app #ttSupport summary::-webkit-details-marker{display:none}
+#app #ttSupport .support-title{display:flex;align-items:center;gap:10px;font-size:15px;color:#effdff}
+#app #ttSupport .support-title svg{color:#a6f2ff;flex:none}
+#app #ttSupport .support-chevron{flex:none;width:9px;height:9px;border-right:2px solid #a2edf9;border-bottom:2px solid #a2edf9;transform:rotate(45deg);margin-right:4px}
+#app #ttSupport details[open] .support-chevron{transform:rotate(225deg)}
+#app #ttSupport .support-list{display:grid;gap:8px;padding:0 12px 12px}
+#app #ttSupport .support-person{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #83d9e34a;background:#143746;border-radius:12px;min-height:52px;color:#f0fcff;text-decoration:none}
+#app #ttSupport .support-avatar{display:grid;place-items:center;width:34px;height:34px;flex:none;background:#2b6070;color:#bdffff;border-radius:50%;font-weight:750}
+#app #ttSupport .support-name{flex:1;display:flex;flex-direction:column;line-height:1.35}
+#app #ttSupport .support-name strong{font-size:15px}
+#app #ttSupport .support-name small{font-size:12px;color:#c8e5ed}
+#app #ttSupport .support-chat{color:#91ffd0}
+
+/* Compact upload card: centered icon, electric-cyan wave buttons and soft rear glow. */
+#app #uploadPanel{--upload-ice:#72efff;--button-wave:#66f6ff}
+#app #uploadPanel :is(.upload-empty,.selected-media)[hidden],#app #uploadPanel #samplePreview[hidden],#app #uploadPanel #preview[hidden]{display:none!important}
+#app #uploadPanel .upload-empty{padding:14px 12px 12px;border:1px solid #64eafa;border-radius:17px;background:#073346;box-shadow:0 0 19px #55e6ff4a,0 0 30px #49dbff22,inset 0 1px #c3ffff32;margin:0 0 12px}
+body[data-look].ambient-ocean #app #uploadPanel .upload-empty label.audit-upload{background:transparent!important;box-shadow:none!important;border:0!important;padding:0!important;min-height:0!important;flex-direction:column;align-items:center;text-align:center;gap:8px}
+#app #uploadPanel .audit-upload .upload-icon{background:none;color:#90f8ff;width:44px;height:44px}
+#app #uploadPanel .upload-arrow{animation:uploadLift 2.4s ease-in-out infinite;animation-play-state:paused}
+@keyframes uploadLift{0%,100%{transform:translateY(0)}50%{transform:translateY(-2.5px)}}
+#app #uploadPanel .upload-copy{flex:none;min-width:0;gap:2px}
+#app #uploadPanel .audit-upload .upload-copy strong{font-size:18px}
+#app #uploadPanel .upload-cta,body[data-look].ambient-ocean #app #uploadPanel [data-action="startJob"]:not(:disabled){position:relative;overflow:hidden;isolation:isolate;width:100%;min-height:46px;border-radius:999px;background:linear-gradient(135deg,#a6faff,#32e7f4 78%)!important;color:#062836!important;border:1px solid #baffff!important;box-shadow:0 0 15px #53eaff60,0 0 27px #3cdfff25!important;font-size:15px;font-weight:800}
+#app #uploadPanel .upload-cta{margin-top:3px}
+#app #uploadPanel .wave-action:not(:disabled)::after{content:"";position:absolute;z-index:-1;left:0;bottom:-1px;width:200%;height:32%;pointer-events:none;background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 30' preserveAspectRatio='none'%3E%3Cpath d='M0 13 Q37.5 -4 75 13 T150 13 T225 13 T300 13 V30 H0Z' fill='%230094d0' fill-opacity='.45'/%3E%3Cpath d='M0 18 Q37.5 3 75 18 T150 18 T225 18 T300 18 V30 H0Z' fill='%230375a8' fill-opacity='.38'/%3E%3Cpath d='M0 13 Q37.5 -4 75 13 T150 13 T225 13 T300 13' fill='none' stroke='%23ddffff' stroke-opacity='.8' stroke-width='2'/%3E%3C/svg%3E") repeat-x;background-size:50% 100%;animation:uploadWave 5s linear infinite;animation-play-state:paused}
+@keyframes uploadWave{to{transform:translateX(-50%)}}
+#app #uploadPanel.neon-visible .upload-arrow,#app #uploadPanel.neon-visible .wave-action:not(:disabled)::after{animation-play-state:running}
+body.ambient-still #app #uploadPanel .upload-arrow,body.ambient-still #app #uploadPanel .wave-action::after,body.ambient-paused #app #uploadPanel .upload-arrow,body.ambient-paused #app #uploadPanel .wave-action::after{animation-play-state:paused!important}
+@media(prefers-reduced-motion:reduce){#app #uploadPanel .upload-arrow,#app #uploadPanel .wave-action::after}{animation:none!important}}
+#app #uploadPanel .files-tip{background:#092b3c;border:1px solid #76e4ef60;border-radius:11px;padding:10px;gap:8px;margin:12px 0 0;font-size:12.5px;line-height:1.5}
+#app #uploadPanel .files-tip p{margin:0}
+#app #uploadPanel .files-tip b{color:#a4f8ff;font-weight:750}
+#app #uploadPanel [data-action="startJob"]:disabled{box-shadow:none!important;opacity:.55}
+#app #uploadPanel .selected-media{display:grid;grid-template-columns:minmax(85px,31%) minmax(0,1fr);gap:11px;padding:10px;border:1px solid #6adbe568;background:#083244;border-radius:13px;margin:0 0 12px;align-items:start}
+#app #uploadPanel .media-thumb{overflow:hidden;border-radius:9px;background:#061b26;aspect-ratio:9/14;display:grid;place-items:center;min-width:0}
+#app #uploadPanel #preview{width:100%;height:100%;max-height:none;object-fit:contain;margin:0;border:0;border-radius:0;display:block}
+#app #uploadPanel #samplePreview{display:grid;place-items:center;gap:4px;color:#b5f9ff;text-align:center}
+#app #uploadPanel #samplePreview span{font-size:21px}
+#app #uploadPanel .media-info{min-width:0}
+#app #uploadPanel .media-selected{color:#99f9cb;font-size:12px}
+#app #uploadPanel #meta{overflow-wrap:anywhere;font-size:13px;color:#e6fbff;margin:4px 0 7px}
+#app #uploadPanel .audit-meta{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 6px;margin:0}
+body[data-look].ambient-ocean #app #uploadPanel .audit-meta div{padding:0;background:none!important;border:0;box-shadow:none}
+#app #uploadPanel .audit-meta small{font-size:11px;color:#b3d2df;display:block}
+#app #uploadPanel .audit-meta strong{margin:2px 0 0;font-size:13px;line-height:1.2}
+body[data-look].ambient-ocean #app #uploadPanel .change-video{border:0!important;background:transparent!important;box-shadow:none!important;padding:5px 0;margin:5px 0 0;text-decoration:underline;min-height:32px}
+#app #uploadPanel #uploadNote:empty{display:none}
+
+/* Refined journey: visual proof first, then compact headline and service actions. */
+#app .refined-product-hero{grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:20px}
+#app .refined-product-hero .comparison{max-width:340px;width:100%}
+#app .refined-product-hero .editorial-hero{width:100%;max-width:490px}
+#app #liveMonitor{padding:10px 14px!important;margin:8px 0 12px}
+#app #liveMonitor .row{gap:8px;flex-wrap:wrap}
+#app #liveMonitor h2{font-size:14px}
+#app #liveMonitor .row small{font-size:11px}
+#app #liveMonitor .stats{margin-top:6px;padding-top:6px}
+#app #liveMonitor .stats strong{font-size:18px;line-height:1.2}
+#app #liveMonitor .stats small{font-size:11px;line-height:1.3}
+#app .refined-trial{margin:14px 0 12px}
+#app .refined-workspace{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+/* Editorial content: no outer or feature cards. */
+body[data-look].ambient-ocean #app#app section.why-editorial{background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0!important;padding:20px 4px!important;margin:14px 0!important}
+#app .why-editorial h2{font-size:12px;font-weight:750;letter-spacing:.13em;color:var(--accent);margin:0 0 9px}
+#app .why-editorial h3{font-size:clamp(24px,6vw,38px);line-height:1.16;margin:0 0 12px;letter-spacing:-.035em;color:#f4fdff}
+#app .why-editorial h3 span{display:block;color:var(--accent)}
+#app .why-editorial .why-reason{font-size:15px;line-height:1.6;color:#d8edf1;max-width:650px;margin:0 0 16px}
+#app .why-editorial h4{border-top:1px solid color-mix(in srgb,var(--accent) 55%,transparent);padding-top:14px;margin:0 0 12px;font-size:15px}
+#app .why-features{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;list-style:none;padding:0;margin:0}
+#app .why-features li{display:flex;align-items:flex-start;gap:10px;min-width:0}
+#app .why-features svg{width:25px;height:25px;color:var(--accent);flex:none;margin-top:2px}
+#app .why-features b{font-size:15px;line-height:1.35;color:#f0fdff}
+#app .why-features p{font-size:13px;color:#d1e6ed;margin:3px 0 0;line-height:1.45}
+#app .why-editorial small{font-size:12px;color:#c6dfe5;margin-top:14px}
+#app .tt-links{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#app .tt-links .tt-resource{align-items:flex-start;padding:12px;gap:8px}
+#app .tt-links h3{font-size:15px}
+#app .tt-links p{font-size:12px;line-height:1.4}
+#app .tt-links .tt-brand,#app .tt-links .tt-poster{width:34px;border-radius:8px}
+#app .tt-links .tt-brand{height:34px}
+#app .tt-links .tt-resource>svg:last-child:not(.tt-brand){display:none}
+#app #uploadPanel .media-details{display:grid;gap:8px;margin:0 0 12px}
+#app #uploadPanel .media-description{display:flex;align-items:flex-start;gap:9px;border:1px dashed #6be1ef99;border-radius:10px;padding:10px 11px;background:#06304155}
+#app #uploadPanel .media-description svg{width:19px;height:19px;color:#9df4ff;flex:none;margin-top:2px}
+#app #uploadPanel .media-description:first-child svg{color:#ffda8e}
+#app #uploadPanel .media-description b{font-size:13px;color:#e1faff}
+#app #uploadPanel .media-description p{margin:3px 0 0;font-size:12px;line-height:1.55;color:#cce4ee}
+#app #uploadPanel #upgradeHint{margin:8px 0}
+#app #uploadPanel #upgradeHint button{width:100%;color:#b4f9ff;border-color:#71e3ee}
+@media(max-width:680px){
+ #app .refined-product-hero{grid-template-columns:minmax(0,1fr);gap:7px}
+ #app .refined-product-hero .comparison{max-width:min(82vw,385px)}
+ #app .refined-product-hero .hero-primary{width:100%}
+ #app .refined-product-hero .editorial-hero{max-width:none}
+ #app .refined-workspace{grid-template-columns:1fr}
+ #app .why-features{grid-template-columns:1fr;gap:13px}
+ #app .tt-links .tt-resource{flex-direction:column}
+}
+
+/* Compact terminal-style detection log: both messages share one quiet surface. */
+#app #uploadPanel .media-details{display:block;margin:0 0 10px}
+#app #uploadPanel .media-terminal{padding:9px 11px;background:#061c27;border:1px dashed #74d4df70;border-radius:8px;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#bde9ee;overflow-wrap:anywhere}
+#app #uploadPanel .media-terminal p{display:grid;grid-template-columns:12px minmax(0,1fr);gap:5px;margin:0;padding:0}
+#app #uploadPanel .media-terminal p+p{margin-top:4px}
+#app #uploadPanel .terminal-prompt{color:#83ffd6;font-weight:750}
+
+/* Layered 2D mascot rig: clipped to a measured, unobstructed seam. */
+.ambient-peek.peek-v2{position:absolute;right:auto;bottom:auto;z-index:4;overflow:hidden;pointer-events:none;contain:layout paint;background:none;isolation:isolate}
+.ambient-peek.peek-v2 .jr-actor{position:absolute;width:88px;height:80px;top:0;left:0;pointer-events:none;will-change:transform,opacity}
+.ambient-peek.peek-v2-top .jr-actor{left:50%;margin-left:-44px;top:0}
+.ambient-peek.peek-v2-left .jr-actor{left:0;top:-4px}
+.ambient-peek.peek-v2-right .jr-actor{left:auto;right:0;top:-4px}
+.ambient-peek.peek-v2 svg{position:static;display:block;width:88px;height:80px;max-width:none;animation:none!important;transform:none!important;overflow:visible;pointer-events:none}
+.ambient-peek.peek-v2 :is(.jr-body,.jr-eye,.jr-smile,.jr-heart,.jr-spark,.jr-air,.jr-brows,.jr-pupil){transform-box:fill-box;transform-origin:center}
+.ambient-peek.peek-v2 .jr-body{transform-origin:center 78%}
+.ambient-peek.peek-v2 .jr-fin-right{transform-box:fill-box;transform-origin:14% 83%}
+.ambient-peek.peek-v2 .jr-fin-left{transform-box:fill-box;transform-origin:88% 28%}
+.ambient-peek.peek-v2 .jr-heart,.ambient-peek.peek-v2 .jr-spark{transform-origin:center}
+@media(prefers-reduced-motion:reduce){.ambient-peek.peek-v2{display:none!important}}
+.ambient-peek.peek-v2-top .jr-actor{top:-8px}
+.ambient-peek.peek-v2-left .jr-actor{left:-10px}
+.ambient-peek.peek-v2-right .jr-actor{right:-10px}
+
+/* Anime edge reveals: the clip is anchored to the actual card silhouette.
+   A small front lip is visible, while the torso retracts behind the panel. */
+body > .ambient-peek.peek-anime{position:absolute;z-index:5;right:auto;bottom:auto;pointer-events:none;overflow:hidden;contain:layout paint;isolation:isolate;background:none}
+body > .ambient-peek.peek-anime .jr-actor{position:absolute;width:82px;height:82px;margin:0;will-change:transform,opacity}
+body > .ambient-peek.peek-anime svg{width:82px;height:82px;display:block;overflow:visible;filter:none}
+body > .ambient-peek.peek-anime.peek-static{display:block!important;animation:none!important}
+@media(prefers-reduced-motion:reduce){body > .ambient-peek.peek-anime.peek-static{display:block!important}}
+
+/* Names travel with the mascot, never independently into a card. */
+body > .ambient-peek.peek-anime .jr-actor{height:100px;display:flex;align-items:center;flex-direction:column}
+body > .ambient-peek.peek-anime .jr-name{display:block;flex:none;font:700 11px/15px system-ui,sans-serif;letter-spacing:.025em;color:var(--name-tint,#d9f9ff);padding:0 7px;border-radius:9px;background:#0b233a;border:1px solid #8bdfff66;text-shadow:0 1px 2px #04111c;white-space:nowrap}
+body > .ambient-peek.peek-anime svg{flex:none;margin-top:0}
+body > .ambient-peek.peek-anime.peek-static .jr-eye{opacity:0}
+body > .ambient-peek.peek-anime.peek-static .jr-lid{opacity:1}
+
+/* The two-character comedy scene has one bounded stage. All of its visible
+   movement is compositor-friendly transform/opacity; the card is the mask. */
+body > .ambient-peek.peek-scene .jr-actor{left:0;top:0;opacity:0;width:82px;height:100px}
+body > .ambient-peek.peek-scene .jr-kraken .jr-name{border-color:#b7a1ed8a}
+body > .ambient-peek.peek-scene :is(.kr-arm,.kr-body){transform-box:fill-box;transform-origin:center}
+body > .ambient-peek.peek-scene .kr-arm{transform-origin:50% 28%}
+@media(prefers-reduced-motion:reduce){body > .ambient-peek.peek-scene{display:none!important}}
+
+/* Universe V2 — independent anatomical pivots and polished name tags. */
+body > .peek-anime :is(.jr-tail,.jr-dorsal,.jr-pupil,.jr-panic,.jr-brows,.kr-pupil){transform-box:fill-box;transform-origin:center}
+body > .peek-anime .jr-tail{transform-origin:85% 12%}
+body > .peek-anime .jr-dorsal{transform-origin:50% 93%}
+body > .peek-anime .jr-fin-left{transform-origin:88% 30%}
+body > .peek-anime .jr-fin-right{transform-origin:12% 83%}
+body > .peek-anime .jr-name{font-size:11px;letter-spacing:.045em;background:#092235e8;border-color:color-mix(in srgb,var(--name-tint) 47%,#112d3d);box-shadow:0 1px 2px #00101a60}
+body > .peek-anime .jr-kraken .jr-name{border-color:#c8adfb9a}
+body > .peek-anime .jr-kraken svg{width:82px;height:82px}
