@@ -37,6 +37,7 @@ function jobView() {
   $('uploadPanel').hidden = jobStage==='error' || (busy && revealed);
   panel.hidden = !($('uploadPanel').hidden);
   if (jobStage==='done') {
+    panel.replaceChildren(); // Retire stale failure/progress controls after a successful retry.
     const guide = $('postGuideDetails'); if (guide) guide.open = true;
     start.removeAttribute('aria-busy');
     start.hidden = true;
@@ -53,7 +54,7 @@ function jobView() {
       ${btn(tr('Choose Another Video','Pilih Video Lain'),'resetJob','wide')}`;
     return;
   }
-  if (!busy) return;
+  if (!busy) { panel.replaceChildren(); return; }
   start.disabled = true;
   start.setAttribute('aria-busy','true');
   start.innerHTML = `<span class="job-spinner" role="status" aria-label="${tr('Processing','Memproses')}"></span>`;
