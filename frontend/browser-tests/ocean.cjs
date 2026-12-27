@@ -79,9 +79,16 @@ async function run(){
      const geometry=await card.evaluate(el=>{
        const button=el.querySelector('button');
        const b=button.getBoundingClientRect(),c=el.getBoundingClientRect();
-       return {top:c.top,bottom:c.bottom,buttonBottom:b.bottom,height:b.height,overflow:el.scrollWidth>el.clientWidth+1};
+       // Neon SVG deliberately paints beyond the border; measure actual content,
+       // not decorative stroke overflow.
+       const outside=[...el.querySelectorAll('h3,p,li,button,.promo,.price,s,.ws-plan-duration')].filter(child=>{
+         const r=child.getBoundingClientRect();
+         const range=document.createRange();range.selectNodeContents(child);
+         return r.left<c.left-1||r.right>c.right+1||[...range.getClientRects()].some(t=>t.left<c.left-1||t.right>c.right+1);
+       }).map(child=>child.textContent);
+       return {top:c.top,bottom:c.bottom,buttonBottom:b.bottom,height:b.height,outside};
      });
-     assert.ok(!geometry.overflow,plan+' overflow');
+     assert.deepEqual(geometry.outside,[],plan+' content overflow');
      assert.ok(geometry.height>=44,plan+' touch target');
      if(plan!=='Trial')cards.push(geometry);
    }

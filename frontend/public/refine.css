@@ -197,3 +197,12 @@ body[data-page=tt] #app .packages .trial-limit{font-size:clamp(21px,3vw,27px);ma
  #app .ws-trial-copy .feature-list{grid-template-columns:1fr}
  #app .ws-plan-card .ws-plan-description,#app .ws-plan-card .feature-list li{font-size:14px}
 }
+
+/* Trial's copy and CTA use explicit tracks; keep long translated text inside
+   each track without clipping the decorative neon outline. */
+#app .refined-trial{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+#app .ws-trial-copy{min-width:0;max-width:100%}
+#app [data-ws-plan] :is(.ws-plan-description,.feature-list li){overflow-wrap:anywhere}
+@media(max-width:680px){
+ #app .refined-trial{grid-template-columns:minmax(0,1fr);align-items:stretch}
+}
