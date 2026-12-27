@@ -66,3 +66,26 @@ set. With a domain in place the remaining work is a console client:
 The owner sign-in opens `/joyniky/`. The first visit creates the referral
 code and the payment profile, and that referral can then be used as
 `DEFAULT_PAYMENT_REFERRAL`.
+
+## WS Smart Review bridge (optional, fail-closed)
+
+In the website database apply `reviews/001-reviews.sql` followed by
+`reviews/002-smart-review.sql` with a migration account. Grant the website DB
+user SELECT/INSERT/UPDATE/DELETE on these review tables (no direct bot DB
+access required). Set **REVIEW_BRIDGE_SECRET** to the same random 32-byte
+lowercase hex key on the website, BOT 1 and BOT 2. Keep it out of Git and logs.
+Restart the apps after configuring. Without the secret or schema, the WS
+bridge stays disabled and the rest of the site starts normally.
+
+The bot authenticates signed HTTPS issue/claim requests using a timestamp
+and persisted nonce. Review links contain only an opaque signed token in
+the fragment; 15-minute expiration, one successful submit, editable via a
+new command. The verified label comes from the bot's authoritative
+entitlement and successful video count. Browser GET, preview and scripted
+events do not acknowledge opening. The first real pointer/keyboard interaction
+with the visible form submits the authenticated opened callback. Bots pull
+one-time claims using their own role; deletion failure never invalidates
+review access. No incoming public bot port is required. A copied/forwarded
+unexpired bearer link can confer review access; request a new link to replace it.
+Claims are best effort if a connection fails after a claim was consumed.
+The feature does not change TikTok authentication, reviews or processing.

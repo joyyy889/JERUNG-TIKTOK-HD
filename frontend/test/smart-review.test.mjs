@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomBytes,randomUUID} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+import {once} from 'node:events';
+import mysql from 'mysql2/promise';
+import express from 'express';
+import {mountSmartReviews,bridgeSignature,signReviewToken,verifyReviewToken} from '../server/smart-review.mjs';
+const secret=randomBytes(32).toString('hex');
+test('opaque signed token rejects forgery',()=>{
+  const raw=randomBytes(32).toString('base64url'),signed=signReviewToken(secret,raw);
+  assert.equal(verifyReviewToken(secret,signed),raw);
+  assert.equal(verifyReviewToken(secret,raw),null);
+  assert.equal(verifyReviewToken(secret,signed.slice(0,-1)+(signed.endsWith('a')?'b':'a')),null);
+});
+const connection=process.env.HD_TEST_SOCKET?{socketPath:process.env.HD_TEST_SOCKET,user:'root'}:
+  process.env.HD_TEST_HOST?{host:process.env.HD_TEST_HOST,port:Number(process.env.HD_TEST_PORT||3306),user:process.env.HD_TEST_USER||'root',password:process.env.HD_TEST_PASSWORD||'',allowPublicKeyRetrieval:true}:null;
+test('WS bridge: authenticated issue, preview-safe open, once-only claim and verified review submission',{skip:!connection},async t=>{
+  const database='review_test_'+randomUUID().replaceAll('-','');
+  const admin=await mysql.createConnection(connection);
+  await admin.query('CREATE DATABASE '+database);
+  const pool=mysql.createPool({...connection,database,multipleStatements:true});
+  const app=express();app.set('trust proxy',1);
+  const listener=app.listen(0,'127.0.0.1');await once(listener,'listening');
+  t.after(async()=>{await new Promise(r=>listener.close(r));await pool.end();await admin.query('DROP DATABASE '+database);await admin.end()});
+  const origin='http://127.0.0.1:'+listener.address().port;
+  for(const path of ['001-reviews.sql','002-smart-review.sql'])await pool.query(await readFile(new URL('../../reviews/'+path,import.meta.url),'utf8'));
+  mountSmartReviews(app,{pool,publicOrigin:origin,secret});
+  function signed(role,action,body,{nonce=randomBytes(16).toString('hex'),ts=String(Date.now()),key=secret}={}){
+    const raw=JSON.stringify(body);
+    return {method:'POST',headers:{'content-type':'application/json','x-review-role':role,'x-review-time':ts,'x-review-nonce':nonce,'x-review-signature':bridgeSignature(key,role,action,ts,nonce,raw)},body:raw};
+  }
+  const bridge=(role,action,body,opts)=>fetch(origin+'/api/ws/review-bridge/'+action,signed(role,action,body,opts));
+  const browser=(path,token,body,source=origin)=>fetch(origin+'/api/ws/reviews'+path,{headers:{authorization:'Bearer '+token,origin:source,'content-type':'application/json'},...(body?{method:'POST',body:JSON.stringify(body)}:{})});
+  const ids=[];
+  for(const [idx,plan] of ['trial','weekly','monthly','lifetime'].entries()){
+    const role=plan==='lifetime'?'lifetime':'trial';
+    const callbackId=randomUUID(),lid=String(1234000+idx)+'@lid';
+    const payload={lid,packageId:plan,successful:true,profileName:'Tester',callbackId};
+    assert.equal((await bridge(role,'issue',payload,{key:randomBytes(32).toString('hex')})).status,403);
+    assert.equal((await bridge(role,'issue',{...payload,successful:false})).status,400);
+    const req=signed(role,'issue',payload);
+    const issued=await fetch(origin+'/api/ws/review-bridge/issue',req);
+    assert.equal(issued.status,200);
+    const {token}=await issued.json();ids.push(callbackId);
+    assert.equal((await fetch(origin+'/api/ws/review-bridge/issue',req)).status,409);
+    assert.ok(!token.includes(lid));
+    assert.equal((await browser('/me',token)).status,200);
+    assert.equal((await (await browser('/me',token)).json()).packageId,plan);
+    assert.equal((await browser('/me',token.split('.')[0])).status,403);
+    assert.deepEqual((await (await bridge(role,'claim',{ids:[callbackId]})).json()).ids,[]);
+    assert.equal((await browser('/opened',token)).status,404);
+    assert.equal((await browser('/opened',token,{opened:true},'https://other.invalid')).status,403);
+    assert.equal((await browser('/opened',token,{opened:true})).status,204);
+    assert.equal((await browser('/opened',token,{opened:true})).status,204);
+    assert.deepEqual((await (await bridge(role==='trial'?'lifetime':'trial','claim',{ids:[callbackId]})).json()).ids,[]);
+    assert.deepEqual((await (await bridge(role,'claim',{ids:[callbackId]})).json()).ids,[callbackId]);
+    assert.deepEqual((await (await bridge(role,'claim',{ids:[callbackId]})).json()).ids,[]);
+    assert.equal((await browser('/me',token,{displayName:'Tester',rating:5,comment:'Good',packageId:'lifetime'})).status,204);
+    assert.equal((await browser('/me',token,{displayName:'Again',rating:1})).status,403);
+  }
+  const list=await (await fetch(origin+'/api/ws/reviews')).json();
+  assert.equal(list.total,4);
+  assert.deepEqual(new Set(list.reviews.map(r=>r.packageId)),new Set(['trial','weekly','monthly','lifetime']));
+  assert.ok(list.reviews.every(r=>!JSON.stringify(r).includes('@lid')));
+  const payload={lid:'1234999@lid',packageId:'trial',successful:true,profileName:'Tester',callbackId:randomUUID()};
+  const fresh=await (await bridge('trial','issue',payload)).json();
+  await pool.query('UPDATE review_tokens SET expires_at=UTC_TIMESTAMP(3)-INTERVAL 1 SECOND');
+  assert.equal((await browser('/me',fresh.token)).status,403);
+  assert.equal((await browser('/opened',fresh.token,{opened:true})).status,403);
+});

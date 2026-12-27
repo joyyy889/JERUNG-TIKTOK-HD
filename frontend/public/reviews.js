@@ -14,11 +14,22 @@
   });
   const stars = n => '★'.repeat(n).padEnd(5, '☆');
   let token;
+  let acknowledged;
+  const signedPattern=/^[A-Za-z0-9_-]{43}\.[a-f0-9]{64}$/;
+  const storageKey='jerung-ws-review';
+  function clearReviewToken(){token=undefined;try{sessionStorage.removeItem(storageKey)}catch{}}
+  try{
+    const saved=JSON.parse(sessionStorage.getItem(storageKey)||'null');
+    if(saved&&signedPattern.test(saved.token)&&saved.expires>Date.now())token=saved.token;
+  }catch{}
   function readReviewLink() {
-    const match = /^#ws-review=([A-Za-z0-9_-]{43})$/.exec(location.hash);
+    const match = /^#ws-review=([A-Za-z0-9_-]{43}\.[a-f0-9]{64})$/.exec(location.hash);
     if (!match) return false;
     token = match[1];
-    history.replaceState(history.state, '', location.pathname + location.search);
+    acknowledged=undefined;
+    try{sessionStorage.setItem(storageKey,JSON.stringify({token,expires:Date.now()+15*60*1000}))}catch{}
+    const url=new URL(location.href);url.hash='';url.searchParams.set('page','ws');
+    history.replaceState(history.state,'',url.pathname+url.search);
     return true;
   }
   readReviewLink();
@@ -140,7 +151,7 @@
           await request(endpoint + '/me', {credential, body: {
             displayName: data.get('displayName'), rating: Number(data.get('rating')), comment: data.get('comment')
           }});
-          if (ws) token = undefined;
+          if (ws) clearReviewToken();
           action.innerHTML = `<p role="status">${tr('Review saved.', 'Ulasan disimpan.')}</p>`;
           if (!ws) await eligibility();
           await load(true);
@@ -161,8 +172,20 @@
         if (!details) {
           action.innerHTML = `<p>${tr('Complete a successful video processing to write a review.', 'Lengkapkan satu pemprosesan video yang berjaya untuk menulis ulasan.')}</p>`;
         } else if (ws) {
-          showForm(details, token);
-          if (root.isConnected) action.scrollIntoView({block: 'center'});
+          if(!root.isConnected)return;
+          const credential=token;
+          showForm(details,credential);
+          action.scrollIntoView({block:'center'});
+          // Do not acknowledge a link from a preview, prerender or scripted event.
+          // First real pointer/keyboard interaction (including choosing a rating)
+          // proves a visible user is present; it adds no extra button or step.
+          const confirmOpen=event=>{
+            if(!event.isTrusted||document.visibilityState!=='visible'||token!==credential||acknowledged===credential)return;
+            acknowledged=credential;
+            request(endpoint+'/opened',{credential,body:{opened:true}}).catch(()=>{if(acknowledged===credential)acknowledged=undefined});
+          };
+          action.addEventListener('pointerdown',confirmOpen);
+          action.addEventListener('keydown',confirmOpen);
         } else {
           const button = document.createElement('button');
           button.textContent = details.editing ? tr('Edit Review', 'Edit Ulasan') : tr('Write a Review', 'Tulis Ulasan');
@@ -182,6 +205,7 @@
         }
       } catch (error) {
         if (!ws && error.status === 401) action.innerHTML = googleLink(tr, 'tt');
+        if (ws && error.status === 403) clearReviewToken();
         if (ws) action.innerHTML = `<p role="status">${tr('This link is unavailable. Request a new link with !review.', 'Pautan ini tidak tersedia. Minta pautan baharu dengan !review.')}</p>`;
       }
     }
@@ -250,5 +274,5 @@
     load();
   }
 
-  window.jerungReviews = {mountPublic, mountAdmin, hasWhatsAppToken: Boolean(token)};
+  window.jerungReviews = {mountPublic, mountAdmin, hasWhatsAppToken: Boolean(token && new URLSearchParams(location.search).get('page')==='ws')};
 })();
