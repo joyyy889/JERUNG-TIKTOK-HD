@@ -2,9 +2,9 @@ name: CI and Dokku deploy
 
 on:
   push:
-    branches: [jerung-hq-engine]
+    branches: [main]
   pull_request:
-    branches: [jerung-hq-engine]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -68,7 +68,7 @@ jobs:
         run: NODE_PATH="$RUNNER_TEMP/jerung-browser/node_modules" node frontend/browser-tests/ocean.cjs
 
   deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/jerung-hq-engine'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: [test, browser]
     runs-on: ubuntu-latest
     environment: production
