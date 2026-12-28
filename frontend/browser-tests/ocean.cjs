@@ -169,7 +169,7 @@ async function run(){
  await click('#back');await waitText('#tt-maintenance-notice','NOT AVAILABLE YET');
  await page.goto(origin+'/?page=tt&audit=1');await waitText('#tt-maintenance-notice','NOT AVAILABLE YET');
  assert.ok(await page.locator('[data-action="googleAudit"]').isDisabled());
- await click('#back');await click('[data-action="go:ws"]');await waitText('#liveMonitor','Online');
+ await page.goto(origin+'/');await click('[data-action="go:ws"]');await waitText('#liveMonitor','Online');
  assert.equal(await page.locator('#tt-maintenance-notice').count(),0);
  await checkWsPrices();await checkWsPayment();
  // Simulate the future source-flag change in the test browser only, not via a production override.
