@@ -184,7 +184,17 @@ async function run(){
    }
    await page.evaluate(()=>window.scrollTo(0,500));
    await page.waitForFunction(()=>window.scrollY>100);
-   assert.deepEqual(await tapeGeometry(),before,'cross must stay fixed when scrolling');
+   const after=await tapeGeometry();
+   // Browser transforms can introduce tiny subpixel rounding differences.
+   for(const key of ['x','y','width','height']){
+     assert.ok(Math.abs(after[key]-before[key])<.25,'fixed overlay must not move on scroll');
+   }
+   for(let i=0;i<2;i++){
+     for(const key of ['cx','cy']){
+       assert.ok(Math.abs(after.tapes[i][key]-before.tapes[i][key])<.25,'cross must stay fixed when scrolling');
+     }
+     assert.ok(Math.abs(after.tapes[i].slope-before.tapes[i].slope)<.00001,'cross angle must remain unchanged');
+   }
    await page.evaluate(()=>{window.scrollTo(0,0);document.documentElement.style.removeProperty('scroll-behavior');});
  }
  await page.setViewportSize({width:390,height:844});
