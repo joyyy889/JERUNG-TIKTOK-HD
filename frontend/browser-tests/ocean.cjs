@@ -146,7 +146,40 @@ async function run(){
  await click('#ios-guide button');
  await click('#language'); await noOverflow();await checkWsPrices();await checkWsFeatures();await checkWsPayment();
  await click('#language');
+ // The shipped flag is ON: no account, payment or process traffic and no UI bypass.
  await click('#back'); await click('[data-action="go:tt"]');
+ await waitText('#tt-maintenance-notice','NOT AVAILABLE YET');
+ assert.equal(await page.locator('.tt-maintenance-tape').count(),1);
+ assert.ok(await page.locator('.refined-product-hero').evaluate(el=>el.inert));
+ assert.ok(await page.locator('.google-button').isDisabled());
+ for(const selector of ['#videoFile','[data-action="startJob"]','[data-action="pay:Monthly"]','[data-action="contact:Monthly"]','[data-action="tryTrial"]']){
+   assert.ok(await page.locator(selector).isDisabled(), selector+' must be locked');
+ }
+ await page.locator('[data-action="pay:Monthly"]').dispatchEvent('click');
+ assert.ok(await page.locator('#payment').isHidden());
+ assert.ok(!calls.some(r=>['/api/hd/account','/api/hd/process','/api/hd/recipient','/api/hd/requests','/api/tt/reviews'].includes(r[0])));
+ await click('#language');await waitText('#tt-maintenance-notice','BELUM BOLEH DIGUNAKAN');
+ for(const width of [320,390,768,1440]){
+   await page.setViewportSize({width,height:844});await noOverflow();
+   assert.ok(await page.locator('#tt-maintenance-notice').isVisible());
+ }
+ await page.setViewportSize({width:390,height:844});
+ await click('#language');
+ await click('[data-action="go:checker"]');await page.locator('#link').fill('https://www.tiktok.com/@test/video/123');await click('[data-action="check"]');await waitText('#results','@test');
+ await click('#back');await waitText('#tt-maintenance-notice','NOT AVAILABLE YET');
+ await page.goto(origin+'/?page=tt&audit=1');await waitText('#tt-maintenance-notice','NOT AVAILABLE YET');
+ assert.ok(await page.locator('[data-action="googleAudit"]').isDisabled());
+ await click('#back');await click('[data-action="go:ws"]');await waitText('#liveMonitor','Online');
+ assert.equal(await page.locator('#tt-maintenance-notice').count(),0);
+ await checkWsPrices();await checkWsPayment();
+ // Simulate the future source-flag change in the test browser only, not via a production override.
+ await page.route('**/maintenance.js?*',async route=>{
+   const source=await readFile(resolve(root,'maintenance.js'),'utf8');
+   assert.ok(source.includes('const TIKTOK_MAINTENANCE_MODE = true;'));
+   await route.fulfill({contentType:'text/javascript',body:source.replace('const TIKTOK_MAINTENANCE_MODE = true;','const TIKTOK_MAINTENANCE_MODE = false;')});
+ });
+ await page.goto(origin+'/');await click('[data-action="go:tt"]');
+ assert.equal(await page.locator('#tt-maintenance-notice').count(),0);
  await page.locator('.google-button:enabled').waitFor();
  assert.ok(calls.some(r=>r[0]==='/api/hd/account'));
  assert.ok(calls.some(r=>r[0]==='/api/tt/reviews'));

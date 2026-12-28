@@ -51,7 +51,7 @@ function connectHD() {
   clearTimeout(monitorTimer);
   clearTimeout(accountTimer);
   const service = page;
-  if (!['ws','tt'].includes(service)) return;
+  if (!['ws','tt'].includes(service) || tiktokMaintenanceActive()) return;
   let panel = $('liveMonitor');
   async function poll() {
     if (!panel.isConnected) return;
@@ -101,6 +101,7 @@ function auditUsage() {
 }
 
 async function payment(scroll=false) {
+  if (tiktokMaintenanceActive()) return;
   const panel = $('payment'), selected = pay;
   panel.hidden = false;
   panel.innerHTML = `<div class="row"><h2>${plan(pay)} · RM${pay==='Monthly'?'19.90':'49.90'}</h2>${btn('×','closePay')}</div>
