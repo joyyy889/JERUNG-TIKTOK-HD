@@ -1,0 +1,35 @@
+/* Only the temporarily unavailable TikTok product is affected. */
+body[data-page="tt"] #app .tt-maintenance-notice {
+  position: relative;
+  border: 1px solid #ffd42a;
+  background: #141617ed;
+  border-radius: 16px;
+  padding: 18px 16px;
+  text-align: center;
+  margin: 0 0 12px;
+  color: #fff;
+}
+.tt-maintenance-notice strong {
+  display: block;
+  font-size: clamp(17px, 3.7vw, 25px);
+  font-weight: 900;
+  line-height: 1.25;
+  color: #ffdb39;
+  overflow-wrap: anywhere;
+}
+.tt-maintenance-notice p { margin: 8px 0 0; color: #e0e3e5; line-height: 1.5; }
+#app .tt-maintenance-notice + .checker-entry { margin: 0 0 16px; }
+body[data-page="tt"] #app .tt-maintenance-locked:not(.refined-product-hero),
+body[data-page="tt"] #app .tt-maintenance-locked.refined-product-hero > :not(.tt-maintenance-tape) {
+  filter: grayscale(1) brightness(.55);
+}
+#app .tt-maintenance-locked { pointer-events: none; user-select: none; }
+#app .tt-maintenance-locked.refined-product-hero { position: relative; isolation: isolate; overflow: hidden; }
+#app .tt-maintenance-tape {
+  position: absolute;
+  z-index: 5;
+  inset: 0;
+  background: repeating-linear-gradient(135deg, #ffd42a 0 25px, #171717 25px 50px);
+  clip-path: polygon(0 0, 100% 87%, 100% 100%, 0 13%);
+  pointer-events: none;
+}

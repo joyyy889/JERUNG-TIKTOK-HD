@@ -4,6 +4,7 @@ const packageId = () => auditMode ? auditPackage : customer?.usage?.plan || 'tri
 const packageLimit = () => packageId()==='lifetime' ? '1 GB' : limits[packageId()]+' MB';
 const auditBusy = () => jobStage==='upload' || jobStage==='process';
 function canStart() {
+  if (tiktokMaintenanceActive()) return false;
   if (!file || !validSize(file.size,packageId()) || auditBusy()) return false;
   if (auditMode) return auditAccount && (auditPackage!=='trial'||auditUsed<3);
   const u = customer?.usage;
