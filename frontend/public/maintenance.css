@@ -1,35 +1,58 @@
 /* Only the temporarily unavailable TikTok product is affected. */
-body[data-page="tt"] #app .tt-maintenance-notice {
-  position: relative;
-  border: 1px solid #ffd42a;
-  background: #141617ed;
-  border-radius: 16px;
-  padding: 18px 16px;
-  text-align: center;
-  margin: 0 0 12px;
-  color: #fff;
-}
-.tt-maintenance-notice strong {
-  display: block;
-  font-size: clamp(17px, 3.7vw, 25px);
-  font-weight: 900;
-  line-height: 1.25;
-  color: #ffdb39;
-  overflow-wrap: anywhere;
-}
-.tt-maintenance-notice p { margin: 8px 0 0; color: #e0e3e5; line-height: 1.5; }
-#app .tt-maintenance-notice + .checker-entry { margin: 0 0 16px; }
-body[data-page="tt"] #app .tt-maintenance-locked:not(.refined-product-hero),
-body[data-page="tt"] #app .tt-maintenance-locked.refined-product-hero > :not(.tt-maintenance-tape) {
+body[data-page="tt"] #app .tt-maintenance-locked {
   filter: grayscale(1) brightness(.55);
 }
 #app .tt-maintenance-locked { pointer-events: none; user-select: none; }
-#app .tt-maintenance-locked.refined-product-hero { position: relative; isolation: isolate; overflow: hidden; }
-#app .tt-maintenance-tape {
-  position: absolute;
-  z-index: 5;
+body[data-page="tt"] #app .premium-brand + .checker-entry { margin: 0 0 16px; }
+/* Keep navigation and language controls above the decorative, non-blocking tape. */
+body[data-page="tt"]:has(.tt-maintenance-overlay) > header { z-index: 11; }
+.tt-maintenance-overlay {
+  position: fixed;
   inset: 0;
-  background: repeating-linear-gradient(135deg, #ffd42a 0 25px, #171717 25px 50px);
-  clip-path: polygon(0 0, 100% 87%, 100% 100%, 0 13%);
+  z-index: 10;
+  overflow: hidden;
   pointer-events: none;
+  user-select: none;
+}
+.tt-maintenance-tape {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: calc(var(--tt-tape-length, 150vmax) + 100px);
+  height: clamp(44px, 6vh, 68px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffd42a;
+  color: #171717;
+  box-shadow: 0 3px 12px #0006;
+  white-space: nowrap;
+}
+.tt-tape-back {
+  transform: translate(-50%, -50%) rotate(var(--tt-tape-angle, 45deg));
+}
+.tt-tape-front {
+  transform: translate(-50%, -50%) rotate(calc(-1 * var(--tt-tape-angle, 45deg)));
+}
+.tt-maintenance-tape::before,
+.tt-maintenance-tape::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  height: 7px;
+  background: repeating-linear-gradient(135deg, #171717 0 12px, #ffd42a 12px 24px);
+}
+.tt-maintenance-tape::before { top: 0; }
+.tt-maintenance-tape::after { bottom: 0; }
+.tt-maintenance-tape strong {
+  font-size: clamp(13px, 2.8vw, 22px);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: .045em;
+}
+ /* Offset the rear label so the front notice remains unobstructed at the crossing. */
+.tt-tape-back strong {
+  position: absolute;
+  left: 25%;
+  transform: translateX(-50%);
 }

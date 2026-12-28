@@ -4,15 +4,35 @@ const TIKTOK_MAINTENANCE_MODE = true;
 function tiktokMaintenanceActive() {
   return TIKTOK_MAINTENANCE_MODE && page === 'tt';
 }
+function updateTikTokTapeGeometry() {
+  const overlay = document.getElementById('tt-maintenance-notice');
+  if (!overlay) return;
+  const { width, height } = overlay.getBoundingClientRect();
+  // Both tapes run corner-to-corner, regardless of viewport aspect ratio.
+  overlay.style.setProperty('--tt-tape-length', Math.hypot(width, height) + 'px');
+  overlay.style.setProperty('--tt-tape-angle', Math.atan2(height, width) * 180 / Math.PI + 'deg');
+}
+window.addEventListener('resize', updateTikTokTapeGeometry);
+window.visualViewport?.addEventListener('resize', updateTikTokTapeGeometry);
 function applyTikTokMaintenance() {
+  document.getElementById('tt-maintenance-notice')?.remove();
   if (!tiktokMaintenanceActive()) return;
-  const notice = document.createElement('div');
-  notice.id = 'tt-maintenance-notice';
-  notice.className = 'tt-maintenance-notice';
-  notice.setAttribute('role', 'status');
-  notice.innerHTML = '<strong>' + tr('NOT AVAILABLE YET', 'BELUM BOLEH DIGUNAKAN') +
-    '</strong><p>' + tr('TikTok HD is temporarily unavailable. Please check back later.',
-    'TikTok HD tidak tersedia buat sementara waktu. Sila cuba lagi nanti.') + '</p>';
+  const overlay = document.createElement('div');
+  overlay.id = 'tt-maintenance-notice';
+  overlay.className = 'tt-maintenance-overlay';
+  overlay.setAttribute('role', 'status');
+  const labels = [
+    ['tt-tape-back', tr('MAINTENANCE MODE', 'MOD PENYELENGGARAAN')],
+    ['tt-tape-front', tr('NOT AVAILABLE YET', 'BELUM BOLEH DIGUNAKAN')]
+  ];
+  for (const [name, label] of labels) {
+    const tape = document.createElement('div');
+    tape.className = 'tt-maintenance-tape ' + name;
+    const text = document.createElement('strong');
+    text.textContent = label;
+    tape.append(text);
+    overlay.append(tape);
+  }
   const checker = app.querySelector('.checker-entry');
   for (const child of app.children) {
     if (child.matches('.premium-brand, .checker-entry, .smart-browser-notice')) continue;
@@ -22,14 +42,8 @@ function applyTikTokMaintenance() {
       control.disabled = true;
     }
   }
-  app.querySelector('.premium-brand').after(notice);
   // Keep the checker readily accessible without scrolling through the closed page.
-  if (checker) notice.after(checker);
-  const hero = app.querySelector('.refined-product-hero');
-  if (hero) {
-    const tape = document.createElement('div');
-    tape.className = 'tt-maintenance-tape';
-    tape.setAttribute('aria-hidden', 'true');
-    hero.append(tape);
-  }
+  if (checker) app.querySelector('.premium-brand').after(checker);
+  document.body.append(overlay);
+  updateTikTokTapeGeometry();
 }
