@@ -149,7 +149,11 @@ async function run(){
  // The shipped flag is ON: no account, payment or process traffic and no UI bypass.
  await click('#back'); await click('[data-action="go:tt"]');
  await waitText('#tt-maintenance-notice','NOT AVAILABLE YET');
- assert.equal(await page.locator('.tt-maintenance-tape').count(),1);
+ assert.equal(await page.locator('.tt-maintenance-tape').count(),2);
+ assert.equal(await page.locator('.tt-tape-back').innerText(),'MAINTENANCE MODE');
+ assert.equal(await page.locator('.tt-tape-front').innerText(),'NOT AVAILABLE YET');
+ assert.equal(await page.locator('#tt-maintenance-notice').evaluate(el=>getComputedStyle(el).position),'fixed');
+ assert.equal(await page.locator('#tt-maintenance-notice').evaluate(el=>getComputedStyle(el).pointerEvents),'none');
  assert.ok(await page.locator('.refined-product-hero').evaluate(el=>el.inert));
  assert.ok(await page.locator('.google-button').isDisabled());
  for(const selector of ['#videoFile','[data-action="startJob"]','[data-action="pay:Monthly"]','[data-action="contact:Monthly"]','[data-action="tryTrial"]']){
@@ -159,13 +163,33 @@ async function run(){
  assert.ok(await page.locator('#payment').isHidden());
  assert.ok(!calls.some(r=>['/api/hd/account','/api/hd/process','/api/hd/recipient','/api/hd/requests','/api/tt/reviews'].includes(r[0])));
  await click('#language');await waitText('#tt-maintenance-notice','BELUM BOLEH DIGUNAKAN');
+ assert.equal(await page.locator('.tt-tape-front').innerText(),'BELUM BOLEH DIGUNAKAN');
  for(const width of [320,390,768,1440]){
    await page.setViewportSize({width,height:844});await noOverflow();
    assert.ok(await page.locator('#tt-maintenance-notice').isVisible());
+   const tapeGeometry=()=>page.locator('#tt-maintenance-notice').evaluate(el=>{
+     const r=el.getBoundingClientRect();
+     return {x:r.x,y:r.y,width:r.width,height:r.height,tapes:[...el.children].map(tape=>{
+       const rect=tape.getBoundingClientRect();
+       const matrix=new DOMMatrix(getComputedStyle(tape).transform);
+       return {cx:rect.x+rect.width/2,cy:rect.y+rect.height/2,slope:matrix.b};
+     })};
+   });
+   await page.evaluate(()=>{document.documentElement.style.scrollBehavior='auto';window.scrollTo(0,0);});
+   await page.waitForFunction(()=>window.scrollY===0);
+   const before=await tapeGeometry();
+   assert.ok(before.tapes[0].slope>0 && before.tapes[1].slope<0,'tapes must cross');
+   for(const tape of before.tapes){
+     assert.ok(Math.abs(tape.cx-width/2)<2 && Math.abs(tape.cy-844/2)<2,'tapes must intersect at viewport center');
+   }
+   await page.evaluate(()=>window.scrollTo(0,500));
+   await page.waitForFunction(()=>window.scrollY>100);
+   assert.deepEqual(await tapeGeometry(),before,'cross must stay fixed when scrolling');
+   await page.evaluate(()=>{window.scrollTo(0,0);document.documentElement.style.removeProperty('scroll-behavior');});
  }
  await page.setViewportSize({width:390,height:844});
  await click('#language');
- await click('[data-action="go:checker"]');await page.locator('#link').fill('https://www.tiktok.com/@test/video/123');await click('[data-action="check"]');await waitText('#results','@test');
+ await click('[data-action="go:checker"]');assert.equal(await page.locator('#tt-maintenance-notice').count(),0);await page.locator('#link').fill('https://www.tiktok.com/@test/video/123');await click('[data-action="check"]');await waitText('#results','@test');
  await click('#back');await waitText('#tt-maintenance-notice','NOT AVAILABLE YET');
  await page.goto(origin+'/?page=tt&audit=1');await waitText('#tt-maintenance-notice','NOT AVAILABLE YET');
  assert.ok(await page.locator('[data-action="googleAudit"]').isDisabled());
