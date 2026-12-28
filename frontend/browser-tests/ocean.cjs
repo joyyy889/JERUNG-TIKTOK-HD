@@ -125,6 +125,19 @@ async function run(){
  }
  await page.goto(origin+'/');await page.locator('.ambient-ocean').waitFor();
  assert.equal(await page.locator('.jh-card').count(),2);
+ // Music must be opt-in, use the shipped audio, and pause on toggle-off.
+ assert.equal(await page.locator('#bgm').getAttribute('src'),'assets/bgm.mp3');
+ assert.equal(await page.locator('[data-action="music"]').getAttribute('aria-checked'),'false');
+ assert.ok(await page.locator('#bgm').evaluate(a=>a.paused));
+ await click('[data-action="music"]');
+ assert.equal(await page.locator('[data-action="music"]').getAttribute('aria-checked'),'true');
+ await page.waitForFunction(()=>{
+   const a=document.getElementById('bgm');
+   return !a.paused&&a.currentTime>0&&Math.abs(a.volume-.2)<.001;
+ });
+ await click('[data-action="music"]');
+ assert.equal(await page.locator('[data-action="music"]').getAttribute('aria-checked'),'false');
+ assert.ok(await page.locator('#bgm').evaluate(a=>a.paused));
  await noOverflow();
  await page.waitForFunction(()=>window.JerungScenesV3.scenes.length===7);
  assert.equal(await page.locator('.ambient-bubble').count(),8);
@@ -177,6 +190,20 @@ async function run(){
    });
    await page.evaluate(()=>{document.documentElement.style.scrollBehavior='auto';window.scrollTo(0,0);});
    await page.waitForFunction(()=>window.scrollY===0);
+   // Chromium may deliver the viewport resize event after setViewportSize resolves.
+   // Wait for the exact corner-to-corner geometry, not merely the overlay visibility.
+   await page.waitForFunction(({width,height})=>{
+     const el=document.getElementById('tt-maintenance-notice');
+     const r=el.getBoundingClientRect();
+     if(Math.abs(r.width-width)>.25||Math.abs(r.height-height)>.25||el.children.length!==2)return false;
+     const slope=height/Math.hypot(width,height);
+     return [...el.children].every((tape,i)=>{
+       const style=getComputedStyle(tape);
+       const matrix=new DOMMatrix(style.transform);
+       return Math.abs(matrix.b-(i===0?slope:-slope))<.00001 &&
+         Math.abs(parseFloat(style.width)-(Math.hypot(width,height)+100))<.25;
+     });
+   },{width,height:844});
    const before=await tapeGeometry();
    assert.ok(before.tapes[0].slope>0 && before.tapes[1].slope<0,'tapes must cross');
    for(const tape of before.tapes){
