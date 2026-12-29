@@ -75,8 +75,10 @@ jobs:
       - name: Install browser
         timeout-minutes: 8
         run: |
+          browser_args=( "${{ matrix.browser }}" )
+          if [ "${{ matrix.browser }}" = chromium ]; then browser_args+=( --only-shell ); fi
           for attempt in 1 2; do
-            if timeout --kill-after=15s 180s "$RUNNER_TEMP/jerung-browser/node_modules/.bin/playwright" install --with-deps ${{ matrix.browser }}; then exit 0; fi
+            if timeout --kill-after=15s 180s "$RUNNER_TEMP/jerung-browser/node_modules/.bin/playwright" install --with-deps "${browser_args[@]}"; then exit 0; fi
             if [ "$attempt" -eq 2 ]; then exit 1; fi
             sleep 5
           done

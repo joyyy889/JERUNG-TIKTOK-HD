@@ -330,7 +330,7 @@ async function run(){
    assert.deepEqual([actual.title,actual.body,actual.instruction],['24px','18px','16px']);
    assert.equal(actual.border,'rgb(255, 102, 107)');
    assert.equal(actual.motion,'none');
-   assert.ok(actual.buttonHeight>=44&&!actual.overflow);
+   assert.ok(actual.buttonHeight>=44&&!actual.overflow, 'notice at '+width+'px: '+JSON.stringify(actual));
    await noOverflow();
  }
  await page.emulateMedia({reducedMotion:'no-preference'});

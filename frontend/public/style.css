@@ -518,13 +518,14 @@ label.audit-upload strong {
   color:#fff0f0;font-size:18px;line-height:1.5;text-align:left;overflow-wrap:anywhere;
 }
 #app .smart-browser-notice::after{
-  content:"";position:absolute;inset:-2px;border-radius:inherit;pointer-events:none;
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
   box-shadow:0 0 20px #ff454560;opacity:.35;animation:browser-notice-breathe 4s ease-in-out 1;
 }
 @keyframes browser-notice-breathe{0%,100%{opacity:.35}50%{opacity:.85}}
 #app .smart-browser-notice .browser-notice-title{
   display:flex;align-items:center;gap:10px;color:#ffb4b7;font-size:24px;font-weight:800;line-height:1.2;
 }
+#app .smart-browser-notice .browser-notice-title > span:last-child{min-width:0}
 #app .smart-browser-notice .browser-notice-icon{flex:none;font-size:28px;line-height:1;color:#ff777c}
 #app .smart-browser-notice p{margin:14px 0;color:#fff0f0;font-size:18px;line-height:1.5}
 #app .smart-browser-notice b{color:#ffc5c7;font-weight:700}
@@ -538,7 +539,7 @@ label.audit-upload strong {
 }
 #app .smart-browser-notice .browser-notice-copy span{color:#ffd1d3;min-width:0;font-size:16px;overflow-wrap:anywhere}
 #app .smart-browser-notice .browser-notice-copy button{
-  min-height:44px;padding:10px 18px;border:1px solid #ff777c;border-radius:12px;
+  box-sizing:border-box;min-height:44px;line-height:1.4;padding:10px 18px;border:1px solid #ff777c;border-radius:12px;
   background:#b91c2c;color:#fff;font-size:16px;font-weight:700;cursor:pointer;
 }
 #app .smart-browser-notice .browser-notice-copy button:focus-visible{outline:2px solid #ffd1d3;outline-offset:3px}
