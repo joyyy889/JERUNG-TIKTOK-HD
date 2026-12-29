@@ -69,3 +69,50 @@ test('WS bridge: authenticated issue, preview-safe open, once-only claim and ver
   assert.equal((await browser('/me',fresh.token)).status,403);
   assert.equal((await browser('/opened',fresh.token,{opened:true})).status,403);
 });
+
+test('WS bridge: signed in-chat submit stores one editable review per user',{skip:!connection},async t=>{
+  const database='review_chat_'+randomUUID().replaceAll('-','');
+  const admin=await mysql.createConnection(connection);
+  await admin.query('CREATE DATABASE '+database);
+  const pool=mysql.createPool({...connection,database,multipleStatements:true});
+  const app=express();app.set('trust proxy',1);
+  const listener=app.listen(0,'127.0.0.1');await once(listener,'listening');
+  t.after(async()=>{await new Promise(r=>listener.close(r));await pool.end();await admin.query('DROP DATABASE '+database);await admin.end()});
+  const origin='http://127.0.0.1:'+listener.address().port;
+  for(const path of ['001-reviews.sql','002-smart-review.sql'])await pool.query(await readFile(new URL('../../reviews/'+path,import.meta.url),'utf8'));
+  mountSmartReviews(app,{pool,publicOrigin:origin,secret});
+  function signed(role,action,body,key=secret){
+    const raw=JSON.stringify(body),ts=String(Date.now()),nonce=randomBytes(16).toString('hex');
+    return {method:'POST',headers:{'content-type':'application/json','x-review-role':role,'x-review-time':ts,
+      'x-review-nonce':nonce,'x-review-signature':bridgeSignature(key,role,action,ts,nonce,raw)},body:raw};
+  }
+  const submit=(role,body,key)=>fetch(origin+'/api/ws/review-bridge/submit',signed(role,'submit',body,key));
+  const valid={lid:'1234555@lid',packageId:'weekly',successful:true,profileName:'Chat User',rating:5,comment:'Great bot'};
+  assert.equal((await submit('trial',valid,randomBytes(32).toString('hex'))).status,403);
+  assert.equal((await submit('trial',{...valid,successful:false})).status,400);
+  assert.equal((await submit('trial',{...valid,rating:6})).status,400);
+  assert.equal((await submit('trial',{...valid,rating:5.5})).status,400);
+  assert.equal((await submit('trial',{...valid,comment:'x'.repeat(301)})).status,400);
+  assert.equal((await submit('lifetime',valid)).status,400);
+  assert.equal((await submit('trial',{...valid,lid:'not-a-lid'})).status,400);
+  const saved=await submit('trial',valid);
+  assert.equal(saved.status,200);
+  assert.deepEqual(await saved.json(),{saved:true});
+  let list=await (await fetch(origin+'/api/ws/reviews')).json();
+  assert.equal(list.total,1);
+  assert.equal(list.reviews[0].displayName,'Chat User');
+  assert.equal(list.reviews[0].rating,5);
+  assert.equal(list.reviews[0].comment,'Great bot');
+  assert.equal(list.reviews[0].packageId,'weekly');
+  assert.ok(!JSON.stringify(list).includes('@lid'));
+  assert.equal((await submit('trial',{...valid,rating:4,comment:'Edited in chat'})).status,200);
+  list=await (await fetch(origin+'/api/ws/reviews')).json();
+  assert.equal(list.total,1);
+  assert.equal(list.reviews[0].rating,4);
+  assert.equal(list.reviews[0].comment,'Edited in chat');
+  assert.equal((await submit('lifetime',{lid:'1234666@lid',packageId:'lifetime',successful:true,profileName:'',rating:3})).status,200);
+  list=await (await fetch(origin+'/api/ws/reviews')).json();
+  assert.equal(list.total,2);
+  assert.equal(list.reviews[0].displayName,'JERUNG HD User');
+  assert.equal(list.reviews[0].packageId,'lifetime');
+});

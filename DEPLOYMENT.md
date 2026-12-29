@@ -89,3 +89,9 @@ review access. No incoming public bot port is required. A copied/forwarded
 unexpired bearer link can confer review access; request a new link to replace it.
 Claims are best effort if a connection fails after a claim was consumed.
 The feature does not change TikTok authentication, reviews or processing.
+
+A second review place needs no browser: the signed `submit` action
+(`POST /api/ws/review-bridge/submit`) lets a bot store `!review <1-5> [comment]`
+directly. The same role/package and `successful: true` checks apply; the
+display name is the WhatsApp profile name, or `JERUNG HD User` when empty.
+Repeating the command edits that user's single review.
