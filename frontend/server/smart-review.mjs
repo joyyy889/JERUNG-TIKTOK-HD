@@ -72,7 +72,7 @@ export function mountSmartReviews(app,{pool,publicOrigin,secret}){
   });
   router.post('/review-bridge/:action',limit(240),express.raw({type:'application/json',limit:'8kb'}),async(req,res)=>{
     const {action}=req.params,role=req.get('x-review-role'),ts=req.get('x-review-time'),nonce=req.get('x-review-nonce');
-    if(!['issue','claim'].includes(action)||!['trial','lifetime'].includes(role)||
+    if(!['issue','claim','submit'].includes(action)||!['trial','lifetime'].includes(role)||
       !/^\d{13}$/.test(ts||'')||Math.abs(Date.now()-Number(ts))>60000||
       !/^[0-9a-f]{32}$/.test(nonce||'')||!Buffer.isBuffer(req.body))return res.sendStatus(403);
     const raw=req.body.toString('utf8');
@@ -105,6 +105,26 @@ export function mountSmartReviews(app,{pool,publicOrigin,secret}){
         });
       }catch(e){if(e.code==='ER_DUP_ENTRY')return res.sendStatus(409);throw e}
       return res.json({token:signReviewToken(secret,token)});
+    }
+    if(action==='submit'){
+      // A second review place: the bot forwards a rating typed in the chat
+      // directly, without a browser link. The bot signature is the verification.
+      const {lid,packageId,profileName,rating,comment}=data;
+      if(typeof lid!=='string'||lid.length>120||normalizeLid(lid)!==lid||
+         !validPackage('ws',packageId)||(role==='lifetime')!==(packageId==='lifetime')||
+         data.successful!==true||typeof profileName!=='string'||[...profileName].length>80)return res.sendStatus(400);
+      const input=reviewInput({displayName:profileName.trim()||'JERUNG HD User',rating,comment:comment??''});
+      if(!input)return res.sendStatus(400);
+      await txn(pool,async db=>{
+        await rows(db,`INSERT INTO review_subjects(service,subject_id,package_id,profile_name,ws_has_success)
+          VALUES ('ws',?,?,?,TRUE) ON DUPLICATE KEY UPDATE package_id=VALUES(package_id),
+          profile_name=COALESCE(NULLIF(VALUES(profile_name),''),profile_name),ws_has_success=TRUE`,[lid,packageId,profileName]);
+        await rows(db,`INSERT INTO reviews(id,service,subject_id,display_name,rating,comment,created_at,updated_at)
+          VALUES (UUID(),'ws',?,?,?,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))
+          ON DUPLICATE KEY UPDATE display_name=VALUES(display_name),rating=VALUES(rating),
+            comment=VALUES(comment),updated_at=VALUES(updated_at)`,[lid,input.displayName,input.rating,input.comment]);
+      });
+      return res.json({saved:true});
     }
     const ids=data.ids;
     if(!Array.isArray(ids)||ids.length<1||ids.length>50||ids.some(id=>typeof id!=='string'||!uuid.test(id)))return res.sendStatus(400);
