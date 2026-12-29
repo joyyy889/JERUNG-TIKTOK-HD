@@ -307,6 +307,49 @@ async function run(){
    await noOverflow();
  }
  assert.equal(reviewSubmitted,2);
+ // Verify the actual notice, not a mock of its HTML or styling.
+ await page.goto(origin+'/');
+ assert.equal(await page.locator('.smart-browser-notice').count(),0,'regular browsers must not see the warning');
+ await page.addInitScript(()=>{
+   Object.defineProperty(navigator,'userAgent',{value:navigator.userAgent+' TikTok',configurable:true});
+   Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>{window.__noticeCopy=value}},configurable:true});
+ });
+ await page.goto(origin+'/');
+ const notice=page.locator('.smart-browser-notice');
+ await notice.waitFor();
+ assert.match(await notice.locator('.browser-notice-title').innerText(),/IMPORTANT NOTICE/);
+ assert.equal(await notice.locator('.browser-notice-instruction').innerText(),'Tap ••• → Open in browser');
+ for(const width of [320,390,768,1440]){
+   await page.setViewportSize({width,height:844});
+   const actual=await notice.evaluate(el=>{
+     const size=selector=>getComputedStyle(el.querySelector(selector)).fontSize;
+     return {title:size('.browser-notice-title'),body:size('p'),instruction:size('.browser-notice-instruction'),
+       border:getComputedStyle(el).borderTopColor,motion:getComputedStyle(el,'::after').animationName,
+       buttonHeight:el.querySelector('button').getBoundingClientRect().height,overflow:el.scrollWidth>el.clientWidth+1};
+   });
+   assert.deepEqual([actual.title,actual.body,actual.instruction],['24px','18px','16px']);
+   assert.equal(actual.border,'rgb(255, 102, 107)');
+   assert.equal(actual.motion,'none');
+   assert.ok(actual.buttonHeight>=44&&!actual.overflow, 'notice at '+width+'px: '+JSON.stringify(actual));
+   await noOverflow();
+ }
+ await page.emulateMedia({reducedMotion:'no-preference'});
+ assert.equal(await notice.evaluate(el=>getComputedStyle(el,'::after').animationName),'browser-notice-breathe');
+ await page.emulateMedia({reducedMotion:'reduce'});
+ await notice.getByRole('button',{name:'Copy Link'}).click();
+ await page.waitForFunction(()=>window.__noticeCopy==='https://jerunghd.com/');
+ await click('#language');
+ assert.match(await notice.locator('.browser-notice-title').innerText(),/NOTIS PENTING/);
+ assert.equal(await notice.locator('.browser-notice-instruction').innerText(),'Tekan ••• → Open in browser');
+ await noOverflow();
+ await click('#language');
+ await page.goto(origin+'/?page=ws&ref=fixture');
+ await notice.waitFor();
+ // The existing referral routing takes precedence; verify the resulting page and referral are copied.
+ const currentPage=await page.evaluate(()=>document.body.dataset.page);
+ await notice.getByRole('button',{name:'Copy Link'}).click();
+ await page.waitForFunction(expected=>window.__noticeCopy===expected,'https://jerunghd.com/?page='+currentPage+'&ref=fixture');
+ console.log(browserName+': passed TikTok browser warning design, languages, clipboard, reduced motion and responsive checks');
  assert.deepEqual(errors,[]);
  console.log(browserName+': passed responsive layout, reduced motion, navigation, live API wiring, packages, tutorial, metadata, processing success/retry/download, guide, checkout and checker smoke tests');
  }finally{await browser.close();server.close()}

@@ -45,7 +45,9 @@ jobs:
         run: npm test --prefix frontend
 
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    env:
+      PLAYWRIGHT_VERSION: '1.62.1'
     strategy:
       fail-fast: false
       matrix:
@@ -55,11 +57,31 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Cache compatible Playwright browser and npm downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/.npm
+          key: playwright-ubuntu-24.04-${{ runner.arch }}-${{ env.PLAYWRIGHT_VERSION }}-${{ matrix.browser }}
       - name: Install browser test runner
-        run: npm install --prefix "$RUNNER_TEMP/jerung-browser" --no-package-lock playwright@1.62.1
-      - name: Install browser
+        timeout-minutes: 5
         run: |
-          "$RUNNER_TEMP/jerung-browser/node_modules/.bin/playwright" install --with-deps ${{ matrix.browser }}
+          for attempt in 1 2; do
+            if timeout --kill-after=10s 120s npm install --prefix "$RUNNER_TEMP/jerung-browser" --no-package-lock "playwright@$PLAYWRIGHT_VERSION"; then exit 0; fi
+            if [ "$attempt" -eq 2 ]; then exit 1; fi
+            sleep 5
+          done
+      - name: Install browser
+        timeout-minutes: 8
+        run: |
+          browser_args=( "${{ matrix.browser }}" )
+          if [ "${{ matrix.browser }}" = chromium ]; then browser_args+=( --only-shell ); fi
+          for attempt in 1 2; do
+            if timeout --kill-after=15s 180s "$RUNNER_TEMP/jerung-browser/node_modules/.bin/playwright" install --with-deps "${browser_args[@]}"; then exit 0; fi
+            if [ "$attempt" -eq 2 ]; then exit 1; fi
+            sleep 5
+          done
       - name: Build frontend
         run: npm run build --prefix frontend
       - name: Run browser smoke tests
