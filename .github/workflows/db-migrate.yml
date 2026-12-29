@@ -1,0 +1,49 @@
+name: Apply database migration
+
+on:
+  workflow_dispatch:
+    inputs:
+      file:
+        description: SQL file under reviews/ to apply
+        required: true
+        default: reviews/003-ws-review-rewards.sql
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Validate the migration path
+        env:
+          FILE: ${{ inputs.file }}
+        run: |
+          if ! [[ "$FILE" =~ ^reviews/[A-Za-z0-9._-]+\.sql$ ]]; then
+            echo "Migration must be a reviews/<name>.sql file" >&2
+            exit 1
+          fi
+          test -f "$FILE"
+      - name: Apply the migration
+        env:
+          MIGRATION_SSH_KEY: ${{ secrets.MIGRATION_SSH_KEY }}
+          MIGRATION_KNOWN_HOSTS: ${{ secrets.DOKKU_KNOWN_HOSTS }}
+          MIGRATION_HOST: ${{ secrets.DOKKU_HOST }}
+          DB_USER: ${{ secrets.WEBSITE_DB_MIGRATION_USER }}
+          DB_PASSWORD: ${{ secrets.WEBSITE_DB_MIGRATION_PASSWORD }}
+          DB_NAME: jerung_tiktok_site
+          FILE: ${{ inputs.file }}
+        run: |
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$MIGRATION_KNOWN_HOSTS" >> "$HOME/.ssh/known_hosts"
+          install -m 600 /dev/null "$RUNNER_TEMP/migrate_key"
+          printf '%s\n' "$MIGRATION_SSH_KEY" > "$RUNNER_TEMP/migrate_key"
+          python3 -c 'import json, os; print(json.dumps({"file": os.environ["FILE"], "database": os.environ["DB_NAME"], "user": os.environ["DB_USER"], "password": os.environ["DB_PASSWORD"], "sql": open(os.environ["FILE"], encoding="utf-8").read()}))' > "$RUNNER_TEMP/migrate_request.json"
+          chmod 600 "$RUNNER_TEMP/migrate_request.json"
+          ssh -i "$RUNNER_TEMP/migrate_key" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "jerung-migrate@${MIGRATION_HOST}" < "$RUNNER_TEMP/migrate_request.json"
+          rm -f "$RUNNER_TEMP/migrate_key" "$RUNNER_TEMP/migrate_request.json"
