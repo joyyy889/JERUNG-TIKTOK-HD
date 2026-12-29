@@ -43,7 +43,13 @@ async function transaction(pool, operation) {
   }
 }
 
-export function reviewStore(pool) {
+// Only called in the same transaction as a valid, persisted WS review.
+export async function enqueueTrialReviewReward(db, lid) {
+  await rows(db, `INSERT INTO ws_review_rewards (lid, created_at) VALUES (?, UTC_TIMESTAMP(3))
+    ON DUPLICATE KEY UPDATE lid=lid`, [lid]);
+}
+
+export function reviewStore(pool, {wsRewards = false} = {}) {
   async function syncSubject({service, subjectId, packageId, profileName, successful = false}) {
     const identity = service === 'ws' ? normalizeLid(subjectId) : subjectId;
     if (!identity || typeof identity !== 'string' || Buffer.byteLength(identity) > 191
@@ -112,7 +118,8 @@ export function reviewStore(pool) {
     const identity = service === 'ws' ? await tokenIdentity(pool, credential) : credential;
     if (!identity) return false;
     return transaction(pool, async db => {
-      if (!await subject(db, service, identity, true)) return false;
+      const profile = await subject(db, service, identity, true);
+      if (!profile) return false;
       if (service === 'ws') {
         const consumed = await rows(db, `DELETE FROM review_tokens WHERE service = 'ws'
           AND subject_id = ? AND token_hash = ? AND expires_at > UTC_TIMESTAMP(3)`, [identity, digest(credential)]);
@@ -124,6 +131,9 @@ export function reviewStore(pool) {
         ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), rating = VALUES(rating),
           comment = VALUES(comment), updated_at = VALUES(updated_at)`,
       [randomUUID(), service, identity, input.displayName, input.rating, input.comment]);
+      if (wsRewards && service === 'ws' && profile.package_id === 'trial') {
+        await enqueueTrialReviewReward(db, identity);
+      }
       return true;
     });
   }
@@ -152,3 +162,4 @@ export function reviewStore(pool) {
 
   return {syncSubject, recordWhatsAppSuccess, issueWhatsAppToken, form, submit, list, moderate};
 }
+

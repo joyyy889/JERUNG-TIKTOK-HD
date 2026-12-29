@@ -95,3 +95,26 @@ A second review place needs no browser: the signed `submit` action
 directly. The same role/package and `successful: true` checks apply; the
 display name is the WhatsApp profile name, or `JERUNG HD User` when empty.
 Repeating the command edits that user's single review.
+
+
+### Trial review reward (BOT 1)
+
+Apply `reviews/003-ws-review-rewards.sql` in the website database with the
+migration account and grant the website user SELECT/INSERT/UPDATE on
+`ws_review_rewards`. Restart the website after applying it. BOT 1 creates
+its own redemption ledger on startup via its normal schema bootstrap.
+No new shared secret or cross-database grants are needed.
+
+Both chat and browser trial-review submissions create a permanent reward
+intent in the same transaction as the saved review. The BOT 1 signed poll
+reads outstanding intents without deleting them; it acknowledges an intent
+only after the bot commits the quota reset and redemption record (or checks
+that the user is no longer an eligible trial user). The two databases do
+not offer a shared ACID transaction: the durable outbox and retry-safe
+redemption ensure eventual, at-most-once application after recovery. Opening
+a review link does not create a reward. Rating is irrelevant; later edits
+do not create a second intent. Existing reviews are not backfilled.
+
+If the new migration or grants are absent, the existing review bridge
+continues working but rewards are disabled until migration and restart.
+Never truncate either permanent reward ledger.
