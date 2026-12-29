@@ -162,7 +162,13 @@ if (readySecret(process.env.REVIEW_BRIDGE_SECRET)) {
   try {
     for (const table of ['review_subjects','review_tokens','reviews','ws_review_callbacks','ws_review_nonces'])
       await pool.query('SELECT 1 FROM '+table+' LIMIT 1');
-    mountSmartReviews(app,{pool,publicOrigin:origin.origin,secret:process.env.REVIEW_BRIDGE_SECRET});
+    // An additive migration must not take existing reviews offline.
+    let rewardsEnabled=false;
+    try {
+      await pool.query('SELECT lid, acknowledged_at FROM ws_review_rewards LIMIT 1');
+      rewardsEnabled=true;
+    } catch { console.error('WS review rewards disabled: apply reviews/003-ws-review-rewards.sql and grants'); }
+    mountSmartReviews(app,{pool,publicOrigin:origin.origin,secret:process.env.REVIEW_BRIDGE_SECRET,rewardsEnabled});
   } catch { console.error('WS review bridge disabled: review schema migration required'); }
 }
 app.use(['/api','/auth'], (_req,res) => res.sendStatus(404));
@@ -174,3 +180,4 @@ app.use((err,_req,res,next) => {
   res.sendStatus(500);
 });
 app.listen(Number(process.env.PORT || 8080),'0.0.0.0');
+

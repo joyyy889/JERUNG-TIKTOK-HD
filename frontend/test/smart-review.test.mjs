@@ -24,8 +24,8 @@ test('WS bridge: authenticated issue, preview-safe open, once-only claim and ver
   const listener=app.listen(0,'127.0.0.1');await once(listener,'listening');
   t.after(async()=>{await new Promise(r=>listener.close(r));await pool.end();await admin.query('DROP DATABASE '+database);await admin.end()});
   const origin='http://127.0.0.1:'+listener.address().port;
-  for(const path of ['001-reviews.sql','002-smart-review.sql'])await pool.query(await readFile(new URL('../../reviews/'+path,import.meta.url),'utf8'));
-  mountSmartReviews(app,{pool,publicOrigin:origin,secret});
+  for(const path of ['001-reviews.sql','002-smart-review.sql','003-ws-review-rewards.sql'])await pool.query(await readFile(new URL('../../reviews/'+path,import.meta.url),'utf8'));
+  mountSmartReviews(app,{pool,publicOrigin:origin,secret,rewardsEnabled:true});
   function signed(role,action,body,{nonce=randomBytes(16).toString('hex'),ts=String(Date.now()),key=secret}={}){
     const raw=JSON.stringify(body);
     return {method:'POST',headers:{'content-type':'application/json','x-review-role':role,'x-review-time':ts,'x-review-nonce':nonce,'x-review-signature':bridgeSignature(key,role,action,ts,nonce,raw)},body:raw};
@@ -53,6 +53,7 @@ test('WS bridge: authenticated issue, preview-safe open, once-only claim and ver
     assert.equal((await browser('/opened',token,{opened:true},'https://other.invalid')).status,403);
     assert.equal((await browser('/opened',token,{opened:true})).status,204);
     assert.equal((await browser('/opened',token,{opened:true})).status,204);
+    if(plan==='trial')assert.deepEqual(await (await bridge('trial','rewards',{})).json(),{lids:[]});
     assert.deepEqual((await (await bridge(role==='trial'?'lifetime':'trial','claim',{ids:[callbackId]})).json()).ids,[]);
     assert.deepEqual((await (await bridge(role,'claim',{ids:[callbackId]})).json()).ids,[callbackId]);
     assert.deepEqual((await (await bridge(role,'claim',{ids:[callbackId]})).json()).ids,[]);
@@ -63,6 +64,12 @@ test('WS bridge: authenticated issue, preview-safe open, once-only claim and ver
   assert.equal(list.total,4);
   assert.deepEqual(new Set(list.reviews.map(r=>r.packageId)),new Set(['trial','weekly','monthly','lifetime']));
   assert.ok(list.reviews.every(r=>!JSON.stringify(r).includes('@lid')));
+  // Opening/claiming the link does not reward; a submitted review does.
+  assert.deepEqual(await (await bridge('trial','rewards',{})).json(),{lids:['1234000@lid']});
+  assert.deepEqual(await (await bridge('trial','rewards',{})).json(),{lids:['1234000@lid']});
+  assert.equal((await bridge('lifetime','rewards',{})).status,403);
+  assert.equal((await bridge('trial','ack-rewards',{lids:['1234000@lid']})).status,200);
+  assert.deepEqual(await (await bridge('trial','rewards',{})).json(),{lids:[]});
   const payload={lid:'1234999@lid',packageId:'trial',successful:true,profileName:'Tester',callbackId:randomUUID()};
   const fresh=await (await bridge('trial','issue',payload)).json();
   await pool.query('UPDATE review_tokens SET expires_at=UTC_TIMESTAMP(3)-INTERVAL 1 SECOND');
@@ -79,8 +86,8 @@ test('WS bridge: signed in-chat submit stores one editable review per user',{ski
   const listener=app.listen(0,'127.0.0.1');await once(listener,'listening');
   t.after(async()=>{await new Promise(r=>listener.close(r));await pool.end();await admin.query('DROP DATABASE '+database);await admin.end()});
   const origin='http://127.0.0.1:'+listener.address().port;
-  for(const path of ['001-reviews.sql','002-smart-review.sql'])await pool.query(await readFile(new URL('../../reviews/'+path,import.meta.url),'utf8'));
-  mountSmartReviews(app,{pool,publicOrigin:origin,secret});
+  for(const path of ['001-reviews.sql','002-smart-review.sql','003-ws-review-rewards.sql'])await pool.query(await readFile(new URL('../../reviews/'+path,import.meta.url),'utf8'));
+  mountSmartReviews(app,{pool,publicOrigin:origin,secret,rewardsEnabled:true});
   function signed(role,action,body,key=secret){
     const raw=JSON.stringify(body),ts=String(Date.now()),nonce=randomBytes(16).toString('hex');
     return {method:'POST',headers:{'content-type':'application/json','x-review-role':role,'x-review-time':ts,
@@ -115,4 +122,24 @@ test('WS bridge: signed in-chat submit stores one editable review per user',{ski
   assert.equal(list.total,2);
   assert.equal(list.reviews[0].displayName,'JERUNG HD User');
   assert.equal(list.reviews[0].packageId,'lifetime');
+  const trial={...valid,lid:'1234777@lid',packageId:'trial',rating:1};
+  const concurrent=await Promise.all([submit('trial',trial),submit('trial',trial)]);
+  for(const response of concurrent)assert.deepEqual(await response.json(),{saved:true,rewardPending:true});
+  const rewardRequest=(role,action,body)=>fetch(origin+'/api/ws/review-bridge/'+action,signed(role,action,body));
+  assert.deepEqual(await (await rewardRequest('trial','rewards',{})).json(),{lids:[trial.lid]});
+  assert.equal((await rewardRequest('lifetime','ack-rewards',{lids:[trial.lid]})).status,403);
+  assert.equal((await rewardRequest('trial','ack-rewards',{lids:[trial.lid]})).status,200);
+  assert.deepEqual(await (await submit('trial',{...trial,rating:5,comment:'Edit'})).json(),{saved:true});
+  assert.deepEqual(await (await rewardRequest('trial','rewards',{})).json(),{lids:[]});
+
+  // A failed outbox insert rolls back both the review and its subject.
+  await pool.query('DROP TABLE ws_review_rewards');
+  const failed={...trial,lid:'1234888@lid'};
+  assert.equal((await submit('trial',failed)).status,500);
+  const [[count]]=await pool.query("SELECT COUNT(*) as count FROM reviews WHERE service='ws' AND subject_id=?",[failed.lid]);
+  assert.equal(count.count,0);
+  const [[subject]]=await pool.query("SELECT COUNT(*) as count FROM review_subjects WHERE service='ws' AND subject_id=?",[failed.lid]);
+  assert.equal(subject.count,0);
 });
+
+

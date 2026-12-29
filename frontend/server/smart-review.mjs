@@ -1,7 +1,7 @@
 import {createHash,createHmac,timingSafeEqual,randomBytes} from 'node:crypto';
 import express from 'express';
 import {rateLimit} from 'express-rate-limit';
-import {normalizeLid,reviewStore,reviewInput,validPackage} from '../../reviews/store.mjs';
+import {normalizeLid,reviewStore,reviewInput,validPackage,enqueueTrialReviewReward} from '../../reviews/store.mjs';
 
 const opaque = /^[A-Za-z0-9_-]{43}$/;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -27,10 +27,10 @@ async function txn(pool,fn){
   catch(e){await conn.rollback();throw e}finally{conn.release()}
 }
 
-export function mountSmartReviews(app,{pool,publicOrigin,secret}){
+export function mountSmartReviews(app,{pool,publicOrigin,secret,rewardsEnabled=false}){
   if(!readySecret(secret))return false;
   const origin=new URL(publicOrigin).origin;
-  const store=reviewStore(pool);
+  const store=reviewStore(pool,{wsRewards:rewardsEnabled});
   const router=express.Router();
   const limit=(n)=>rateLimit({limit:n,windowMs:60000,standardHeaders:'draft-7',legacyHeaders:false});
   router.use((_req,res,next)=>{res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex'});next()});
@@ -72,7 +72,7 @@ export function mountSmartReviews(app,{pool,publicOrigin,secret}){
   });
   router.post('/review-bridge/:action',limit(240),express.raw({type:'application/json',limit:'8kb'}),async(req,res)=>{
     const {action}=req.params,role=req.get('x-review-role'),ts=req.get('x-review-time'),nonce=req.get('x-review-nonce');
-    if(!['issue','claim','submit'].includes(action)||!['trial','lifetime'].includes(role)||
+    if(!['issue','claim','submit','rewards','ack-rewards'].includes(action)||!['trial','lifetime'].includes(role)||
       !/^\d{13}$/.test(ts||'')||Math.abs(Date.now()-Number(ts))>60000||
       !/^[0-9a-f]{32}$/.test(nonce||'')||!Buffer.isBuffer(req.body))return res.sendStatus(403);
     const raw=req.body.toString('utf8');
@@ -84,6 +84,23 @@ export function mountSmartReviews(app,{pool,publicOrigin,secret}){
     try{await rows(pool,'INSERT INTO ws_review_nonces (nonce,expires_at) VALUES (?,UTC_TIMESTAMP(3)+INTERVAL 3 MINUTE)',[nonce])}
     catch(e){if(e.code==='ER_DUP_ENTRY')return res.sendStatus(409);throw e}
     await rows(pool,'DELETE FROM ws_review_callbacks WHERE expires_at<=UTC_TIMESTAMP(3) LIMIT 100');
+    // This signed bridge is used only by BOT 1. Reading is non-destructive;
+    // acknowledgement follows the bot's committed quota transaction.
+    if(action==='rewards'||action==='ack-rewards'){
+      if(role!=='trial')return res.sendStatus(403);
+      if(!rewardsEnabled)return res.json({lids:[]});
+      if(action==='rewards'){
+        const pending=await rows(pool,`SELECT lid FROM ws_review_rewards WHERE acknowledged_at IS NULL
+          ORDER BY created_at,lid LIMIT 50`);
+        return res.json({lids:pending.map(row=>row.lid)});
+      }
+      const lids=data.lids;
+      if(!Array.isArray(lids)||lids.length<1||lids.length>50||lids.some(lid=>
+        typeof lid!=='string'||lid.length>120||normalizeLid(lid)!==lid))return res.sendStatus(400);
+      await rows(pool,`UPDATE ws_review_rewards SET acknowledged_at=UTC_TIMESTAMP(3)
+        WHERE acknowledged_at IS NULL AND lid IN (${lids.map(()=>'?').join(',')})`,lids);
+      return res.json({acknowledged:true});
+    }
     if(action==='issue'){
       const {lid,packageId,callbackId,profileName}=data;
       if(typeof lid!=='string'||lid.length>120||normalizeLid(lid)!==lid||
@@ -115,7 +132,7 @@ export function mountSmartReviews(app,{pool,publicOrigin,secret}){
          data.successful!==true||typeof profileName!=='string'||[...profileName].length>80)return res.sendStatus(400);
       const input=reviewInput({displayName:profileName.trim()||'JERUNG HD User',rating,comment:comment??''});
       if(!input)return res.sendStatus(400);
-      await txn(pool,async db=>{
+      const rewardPending=await txn(pool,async db=>{
         await rows(db,`INSERT INTO review_subjects(service,subject_id,package_id,profile_name,ws_has_success)
           VALUES ('ws',?,?,?,TRUE) ON DUPLICATE KEY UPDATE package_id=VALUES(package_id),
           profile_name=COALESCE(NULLIF(VALUES(profile_name),''),profile_name),ws_has_success=TRUE`,[lid,packageId,profileName]);
@@ -123,8 +140,14 @@ export function mountSmartReviews(app,{pool,publicOrigin,secret}){
           VALUES (UUID(),'ws',?,?,?,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))
           ON DUPLICATE KEY UPDATE display_name=VALUES(display_name),rating=VALUES(rating),
             comment=VALUES(comment),updated_at=VALUES(updated_at)`,[lid,input.displayName,input.rating,input.comment]);
+        if(rewardsEnabled&&role==='trial'&&packageId==='trial'){
+          await enqueueTrialReviewReward(db,lid);
+          const [pending]=await rows(db,'SELECT lid FROM ws_review_rewards WHERE lid=? AND acknowledged_at IS NULL',[lid]);
+          return Boolean(pending);
+        }
+        return false;
       });
-      return res.json({saved:true});
+      return res.json(rewardPending?{saved:true,rewardPending:true}:{saved:true});
     }
     const ids=data.ids;
     if(!Array.isArray(ids)||ids.length<1||ids.length>50||ids.some(id=>typeof id!=='string'||!uuid.test(id)))return res.sendStatus(400);
@@ -144,3 +167,4 @@ export function mountSmartReviews(app,{pool,publicOrigin,secret}){
   app.use('/api/ws',router);
   return true;
 }
+
