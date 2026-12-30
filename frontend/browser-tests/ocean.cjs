@@ -293,6 +293,7 @@ async function run(){
  await page.locator('.ws-monitor-indicator.is-online').waitFor();
  assert.equal(await page.locator('.ws-monitor-indicator').count(),1);
  assert.notEqual(await page.locator('.ws-monitor-indicator').evaluate(el=>getComputedStyle(el).boxShadow),'none');
+ assert.equal(await page.locator('.ws-monitor-indicator').evaluate(el=>getComputedStyle(el).animationName),'none');
  assert.equal(await page.locator('.ws-summary-count').innerText(),'17 reviews');
  const fills=()=>page.locator('.ws-summary-star-clip').evaluateAll(nodes=>nodes.map(el=>el.getAttribute('width')));
  assert.deepEqual(await fills(),['24.000','24.000','24.000','24.000','14.400']);
@@ -307,6 +308,22 @@ async function run(){
  }
  await page.emulateMedia({reducedMotion:'no-preference'});
  assert.equal(await page.locator('.ws-summary-star-gold').first().evaluate(el=>getComputedStyle(el).animationName),'ws-summary-shimmer');
+ const pulse=await page.locator('.ws-monitor-indicator').evaluate(el=>{
+   const style=getComputedStyle(el);
+   return {name:style.animationName, duration:style.animationDuration, iterations:style.animationIterationCount};
+ });
+ assert.deepEqual(pulse,{name:'ws-monitor-breathe',duration:'2.8s',iterations:'infinite'});
+ assert.ok(await page.locator('.ws-monitor-indicator').evaluate(el=>{
+   const animation=el.getAnimations().find(a=>a.animationName==='ws-monitor-breathe');
+   if(!animation)return false;
+   animation.pause();
+   animation.currentTime=0;
+   const bright=getComputedStyle(el).boxShadow;
+   animation.currentTime=1400;
+   const dim=getComputedStyle(el).boxShadow;
+   animation.play();
+   return bright!==dim;
+ }),'online indicator must actually glow and dim');
  await page.emulateMedia({reducedMotion:'reduce'});
  wsRatingFixture={reviews:[],average:null,total:0,more:false};
  await page.locator('[data-review-rating]').selectOption('1');
@@ -322,6 +339,9 @@ async function run(){
  await page.locator('.ws-monitor-indicator.is-partial').waitFor();
  assert.equal(await page.locator('.ws-monitor-indicator').count(),1);
  assert.equal(await page.locator('.ws-monitor-indicator').evaluate(el=>getComputedStyle(el).boxShadow),'none');
+ await page.emulateMedia({reducedMotion:'no-preference'});
+ assert.equal(await page.locator('.ws-monitor-indicator').evaluate(el=>getComputedStyle(el).animationName),'none');
+ await page.emulateMedia({reducedMotion:'reduce'});
  // Deep link opens the correct page/form but preview and scripted input do not acknowledge it.
  for(const width of [390,1440]){
    await page.setViewportSize({width,height:844});
