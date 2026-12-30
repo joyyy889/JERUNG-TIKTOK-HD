@@ -330,3 +330,20 @@ body[data-page=ws] #liveMonitor .ws-monitor-indicator.is-partial {
 body[data-page=ws] #liveMonitor .ws-monitor-indicator.is-offline {
   background: #ff7777;
 }
+
+/* Online only: one softly breathing light, with no layout movement or flashing. */
+@media (prefers-reduced-motion: no-preference) {
+  body[data-page=ws] #liveMonitor .ws-monitor-indicator.is-online {
+    animation: ws-monitor-breathe 2.8s ease-in-out infinite;
+  }
+}
+@keyframes ws-monitor-breathe {
+  0%, 100% {
+    background: #65efbc;
+    box-shadow: 0 0 4px #65efbc, 0 0 9px rgb(101 239 188 / 65%);
+  }
+  50% {
+    background: #36b98d;
+    box-shadow: 0 0 2px rgb(101 239 188 / 35%), 0 0 4px rgb(101 239 188 / 12%);
+  }
+}
