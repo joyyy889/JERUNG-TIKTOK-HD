@@ -8,6 +8,7 @@ import {rateLimit} from 'express-rate-limit';
 import {OAuth2Client} from 'google-auth-library';
 import mysql from 'mysql2/promise';
 import {mountHD} from './routes.mjs';
+import {createWsMonitor} from './ws-monitor.mjs';
 import {mountSmartReviews,readySecret} from './smart-review.mjs';
 
 const origin = new URL(process.env.PUBLIC_ORIGIN);
@@ -155,8 +156,20 @@ app.get(['/joyniky','/joyniky/','/joyniky/index.html'], (req,res) => {
   res.sendFile(fileURLToPath(new URL('../admin/index.html', import.meta.url)));
 });
 app.use('/api/hd/checker', limit(30, 60*1000));
+const wsMonitor = createWsMonitor({
+  secret: process.env.WS_MONITOR_ENABLED === 'false' ? undefined : process.env.REVIEW_BRIDGE_SECRET
+});
+app.post('/api/ws/monitor/snapshot', limit(60, 60*1000), express.raw({type:'application/json',limit:'1kb'}), (req,res) => {
+  res.set('Cache-Control','no-store');
+  res.sendStatus(wsMonitor.accept({
+    role:req.get('x-monitor-role'),time:req.get('x-monitor-time'),
+    mac:req.get('x-monitor-signature'),raw:req.body
+  }));
+});
+
 mountHD(app,{pool,publicOrigin:origin.origin,authenticate:identity,
-  defaultReferral:process.env.DEFAULT_PAYMENT_REFERRAL,googleLogin:oauthReady ? '/auth/google' : null});
+  defaultReferral:process.env.DEFAULT_PAYMENT_REFERRAL,googleLogin:oauthReady ? '/auth/google' : null,
+  monitor:service => service === 'ws' ? wsMonitor.read() : null});
 // Optional bridge: check the migration without blocking the rest of the site.
 if (readySecret(process.env.REVIEW_BRIDGE_SECRET)) {
   try {

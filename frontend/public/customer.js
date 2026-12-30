@@ -21,10 +21,15 @@ function whyHD(service) {
  <small>${tr('For compatible files. Platforms may still compress uploads.','Untuk video yang serasi. Platform masih boleh memampatkan video.')}</small></section>`;
 }
 function liveMonitor(data) {
-  const status = !data ? tr('Unavailable','Tidak tersedia') : data.online ? tr('Online','Dalam talian') : tr('Offline','Luar talian');
-  const labels = [tr('Processing now','Sedang diproses'),tr('Processed today','Diproses hari ini'),tr('Total processed','Jumlah diproses')];
+  const state = s => s === 'online' ? tr('Online','Dalam talian') : s === 'offline' ? tr('Offline','Luar talian') : tr('Unavailable','Tidak tersedia');
+  const status = !data || data.online == null ? state('unavailable') : state(data.online ? 'online' : 'offline');
+  const botStatus = page==='ws' && data?.bots
+    ? 'Lifetime: '+state(data.bots.lifetime)+' · Trial: '+state(data.bots.trial)
+    : (page==='ws'?'Lifetime · Trial · ':'')+status;
+  const partialDay=page==='ws' && data?.today != null && data.todayComplete===false;
+  const labels = [tr('Processing now','Sedang diproses'),partialDay?tr('Recorded today (partial)','Direkod hari ini (separa)'):tr('Processed today','Diproses hari ini'),tr('Total processed','Jumlah diproses')];
   return `<section id="liveMonitor">
-    <div class="row"><h2>${page==='ws'?tr('Bot status','Status Bot'):tr('Engine status','Status Enjin')}</h2><small>${page==='ws'?'Lifetime · Trial · ':''}${status}</small></div>
+    <div class="row"><h2>${page==='ws'?tr('Bot status','Status Bot'):tr('Engine status','Status Enjin')}</h2><small>${botStatus}</small></div>
     <div class="stats">${['processing','today','total'].map((key,i)=>`<div><strong>${data?.[key]?.toLocaleString() ?? (auditMode ? '0' : '—')}</strong><small>${labels[i]}</small></div>`).join('')}</div>
   </section>`;
 }
@@ -55,7 +60,14 @@ function connectHD() {
   let panel = $('liveMonitor');
   async function poll() {
     if (!panel.isConnected) return;
-    const data = auditMode ? null : await hdAPI('monitor/'+service).catch(()=>null);
+    const readWS = async () => {
+      const controller=new AbortController(), timeout=setTimeout(()=>controller.abort(),5000);
+      try {
+        const response=await fetch('/api/hd/monitor/ws',{cache:'no-store',signal:controller.signal});
+        return response.ok ? await response.json() : null;
+      } finally { clearTimeout(timeout); }
+    };
+    const data = auditMode ? null : await (service==='ws'?readWS():hdAPI('monitor/'+service)).catch(()=>null);
     if (!panel.isConnected) return;
     panel.outerHTML = liveMonitor(data);
     panel = $('liveMonitor');

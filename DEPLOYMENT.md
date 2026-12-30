@@ -118,3 +118,26 @@ do not create a second intent. Existing reviews are not backfilled.
 If the new migration or grants are absent, the existing review bridge
 continues working but rewards are disabled until migration and restart.
 Never truncate either permanent reward ledger.
+
+## WhatsApp Live Monitor
+
+The website's existing `GET /api/hd/monitor/ws` is supplied by signed
+aggregate snapshots from BOT 1 (Trial/Package) and BOT 2 (Lifetime).
+Use the existing `REVIEW_BRIDGE_SECRET` shared across the three apps;
+the monitor HMAC uses a separate protocol namespace. No new secret,
+website DB migration, database credentials or cross-database grants are
+needed. The restricted website migration account remains untouched.
+
+Deploy this website and the matching bot release. Bots post to
+`/api/ws/monitor/snapshot` every 15 seconds, with bounded timeout;
+the website retains only two in-memory snapshots for up to 45 seconds.
+Public GET returns aggregated counters and per-bot connection states,
+never raw messages, user identifiers or DB credentials. The shared
+historical total is not added twice. An unavailable bot makes the
+combined active-job count unknown; an explicitly disconnected or
+maintenance-paused bot is offline. Daily totals reset at Malaysia
+midnight. Older data cannot distinguish skipped from delivered jobs;
+the first monitored day is labelled partial. After restart, allow one
+heartbeat interval for new data. Set `WS_MONITOR_ENABLED=false` on the
+website or bots to disable the monitor independently of reviews.
+The TikTok processing monitor is unchanged.

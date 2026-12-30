@@ -37,6 +37,18 @@ export function mountHD(app, {pool, publicOrigin, authenticate, usage, monitor, 
     const service = req.params.service;
     if (!['ws','tt'].includes(service)) return res.sendStatus(404);
     const data = await monitor?.(service);
+    // WS alone may report a partial snapshot if one bot is unavailable.
+    // Only known operational fields are returned; TT's contract is unchanged.
+    if (service === 'ws' && data?.bots) {
+      const {online,processing,today,total,todayComplete,bots}=data;
+      const states=['online','offline','unavailable'];
+      const partialCount=n=>n===null||(Number.isSafeInteger(n)&&n>=0);
+      if (![true,false,null].includes(online)||![processing,today,total].every(partialCount)||
+          typeof todayComplete!=='boolean'||!states.includes(bots.trial)||!states.includes(bots.lifetime))
+        return res.sendStatus(503);
+      return res.json({online,processing,today,total,todayComplete,
+        bots:{trial:bots.trial,lifetime:bots.lifetime}});
+    }
     if (!data || typeof data.online !== 'boolean' ||
         ![data.processing,data.today,data.total].every(n=>Number.isSafeInteger(n)&&n>=0))
       return res.sendStatus(503);
