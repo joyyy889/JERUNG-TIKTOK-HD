@@ -47,3 +47,39 @@ test('a missed midnight or crashed bot never fabricates current daily counts or 
   clock+=15000;
   assert.deepEqual(monitor.read(),{online:null,bots:{trial:'unavailable',lifetime:'online'},processing:null,today:2,todayComplete:true,total:47});
 });
+
+function v2(role,at,overrides={}){
+  const raw=Buffer.from(JSON.stringify({online:true,processing:1,today:7,total:45,dayStart:day,todayComplete:true,maintenance:false,metricsAt:at,...overrides}));
+  return {role,time:String(at),raw,mac:signature(secret,role,at,raw.toString()),version:2};
+}
+test('v2 cached status cannot overwrite committed shared counts, global maintenance applies to both bots',()=>{
+  let clock=base-100;
+  const monitor=createWsMonitor({secret,now:()=>clock});
+  assert.equal(monitor.accept(v2('trial',clock)),204);
+  assert.equal(monitor.accept(v2('lifetime',clock)),204);
+  assert.equal(monitor.read().processing,2);
+  const old=clock;clock++;
+  assert.equal(monitor.accept(v2('trial',clock,{processing:0,today:8,total:46})),204);
+  assert.deepEqual([monitor.read().processing,monitor.read().today,monitor.read().total],[1,8,46]);
+  clock++;
+  assert.equal(monitor.accept(v2('lifetime',clock,{processing:0,metricsAt:old})),204);
+  assert.deepEqual([monitor.read().processing,monitor.read().today,monitor.read().total],[0,8,46]);
+  clock++;
+  assert.equal(monitor.accept(v2('trial',clock,{processing:0,today:8,total:46,maintenance:true})),204);
+  assert.deepEqual(monitor.read().bots,{trial:'offline',lifetime:'offline'});
+  clock++;
+  assert.equal(monitor.accept(v2('trial',clock,{processing:0,today:8,total:46,maintenance:false})),204);
+  assert.deepEqual(monitor.read().bots,{trial:'online',lifetime:'online'});
+  assert.equal(monitor.accept(v2('trial',old)),409);
+});
+test('status-only events cannot extend stale metrics freshness; heartbeat restores after midnight',()=>{
+  let clock=base;
+  const monitor=createWsMonitor({secret,now:()=>clock});
+  monitor.accept(v2('trial',clock));monitor.accept(v2('lifetime',clock));
+  clock+=44000;
+  monitor.accept(v2('trial',clock,{metricsAt:base}));monitor.accept(v2('lifetime',clock,{metricsAt:base}));
+  clock+=2000;
+  assert.deepEqual([monitor.read().processing,monitor.read().today,monitor.read().total],[2,null,null]);
+  monitor.accept(v2('trial',clock,{dayStart:day+86400000,today:0,total:45}));
+  assert.equal(monitor.read().today,0);
+});

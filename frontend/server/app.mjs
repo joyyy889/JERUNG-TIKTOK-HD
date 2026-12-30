@@ -9,6 +9,7 @@ import {OAuth2Client} from 'google-auth-library';
 import mysql from 'mysql2/promise';
 import {mountHD} from './routes.mjs';
 import {createWsMonitor} from './ws-monitor.mjs';
+import {createWsMonitorStream} from './ws-monitor-sse.mjs';
 import {mountSmartReviews,readySecret} from './smart-review.mjs';
 
 const origin = new URL(process.env.PUBLIC_ORIGIN);
@@ -52,6 +53,26 @@ const owner = ownerEmail?.trim().toLowerCase();
 const cookieName = '__Host-jerung-session';
 const oauthReady = Boolean(clientId && clientSecret && owner && sessionSecret?.length >= 32 &&
   !isIP(origin.hostname.replace(/^\[|\]$/g, '')));
+
+// Public aggregate endpoint is before session middleware: no session DB lookup
+// even for signed-in viewers. Match the existing public-origin HTTPS guard.
+const wsMonitor = createWsMonitor({
+  secret: process.env.WS_MONITOR_ENABLED === 'false' ? undefined : process.env.REVIEW_BRIDGE_SECRET
+});
+const wsStream=createWsMonitorStream(wsMonitor);
+app.get('/api/hd/monitor/ws/events',(req,res)=>{
+  if(oauthReady&&(req.get('host')!==origin.host||!req.secure))return res.sendStatus(403);
+  if(!wsMonitor.enabled)return res.sendStatus(503);
+  wsStream.open(req,res);
+});
+// Fallback uses the identical in-RAM public snapshot, also without sessions.
+app.get('/api/hd/monitor/ws',(req,res)=>{
+  res.set('Cache-Control','private, no-store');
+  if(oauthReady&&(req.get('host')!==origin.host||!req.secure))return res.sendStatus(403);
+  const data=wsMonitor.read();
+  if(!data)return res.sendStatus(503);
+  res.json(data);
+});
 
 function identity(req) {
   const user = req.session?.user;
@@ -156,16 +177,19 @@ app.get(['/joyniky','/joyniky/','/joyniky/index.html'], (req,res) => {
   res.sendFile(fileURLToPath(new URL('../admin/index.html', import.meta.url)));
 });
 app.use('/api/hd/checker', limit(30, 60*1000));
-const wsMonitor = createWsMonitor({
-  secret: process.env.WS_MONITOR_ENABLED === 'false' ? undefined : process.env.REVIEW_BRIDGE_SECRET
-});
-app.post('/api/ws/monitor/snapshot', limit(60, 60*1000), express.raw({type:'application/json',limit:'1kb'}), (req,res) => {
-  res.set('Cache-Control','no-store');
-  res.sendStatus(wsMonitor.accept({
-    role:req.get('x-monitor-role'),time:req.get('x-monitor-time'),
-    mac:req.get('x-monitor-signature'),raw:req.body
-  }));
-});
+// Keep the v1 route for rolling deployments. A separate bounded rate limit
+// accommodates coalesced v2 events from both bot roles on a shared IP.
+function receiveMonitor(version){
+  return (req,res)=>{
+    res.set('Cache-Control','no-store');
+    const status=wsMonitor.accept({role:req.get('x-monitor-role'),time:req.get('x-monitor-time'),
+      mac:req.get('x-monitor-signature'),raw:req.body,version});
+    if(status===204)wsStream.publish();
+    res.sendStatus(status);
+  };
+}
+app.post('/api/ws/monitor/snapshot', limit(60, 60*1000), express.raw({type:'application/json',limit:'1kb'}), receiveMonitor(1));
+app.post('/api/ws/monitor/snapshot/v2', limit(600, 60*1000), express.raw({type:'application/json',limit:'1kb'}), receiveMonitor(2));
 
 mountHD(app,{pool,publicOrigin:origin.origin,authenticate:identity,
   defaultReferral:process.env.DEFAULT_PAYMENT_REFERRAL,googleLogin:oauthReady ? '/auth/google' : null,

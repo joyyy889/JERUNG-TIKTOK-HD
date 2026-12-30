@@ -1,6 +1,7 @@
 const referral = new URLSearchParams(location.search).get('ref');
 const refQuery = referral === null ? '' : '?ref='+encodeURIComponent(referral);
 let customer, clockOffset = 0, monitorTimer, accountTimer, submitting = false;
+let closeWsMonitor = () => {};
 function whyHD(service) {
  const w=service==='ws';
  const icons=['<rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 12h6M12 9v6M2 7V2h5m10 0h5v5M2 17v5h5m10 0h5v-5"/>','<path d="M12 2 3 6v6c0 5 5 9 9 10 4-1 9-5 9-10V6zM8 12l3 3 5-6"/>',w?'<path d="M3 19c0-8 4-11 11-11V3l8 8-8 8v-5c-5 0-8 2-11 5z"/>':'<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M19 5l-2 2"/>'];
@@ -55,22 +56,117 @@ function customerView() {
   if (!customer?.email) return account();
   return `<section class="account-card"><strong>${esc(customer.email)}</strong><div id="usage">${usageView(customer.usage)}</div></section>`;
 }
+// Keep the same DOM nodes (including the pulsing indicator) for every update.
+function patchWsMonitor(panel,data) {
+  const template=document.createElement('template');
+  template.innerHTML=liveMonitor(data);
+  const next=template.content.firstElementChild;
+  const icon=panel.querySelector('.ws-monitor-indicator');
+  const nextIcon=next.querySelector('.ws-monitor-indicator');
+  if(icon.className!==nextIcon.className)icon.className=nextIcon.className;
+  const fields=panel.querySelectorAll('.row > small,.stats strong,.stats small');
+  const values=next.querySelectorAll('.row > small,.stats strong,.stats small');
+  fields.forEach((el,i)=>{if(el.textContent!==values[i].textContent)el.textContent=values[i].textContent;});
+}
+
+function startWsMonitor(panel) {
+  let closed=false, stream=null, pollTimer=null, retryTimer=null, watchdog=null, request=null;
+  let streaming=false;
+  const active=()=>!closed&&panel.isConnected&&page==='ws';
+  function closeStream(){
+    clearTimeout(watchdog);
+    stream?.close();stream=null;streaming=false;
+  }
+  function stopPoll(){
+    clearTimeout(pollTimer);pollTimer=null;
+    request?.abort();request=null;
+  }
+  function stop(){
+    closed=true;clearTimeout(retryTimer);closeStream();stopPoll();
+  }
+  function valid(data){
+    if(data===null)return true;
+    const count=n=>n===null||(Number.isSafeInteger(n)&&n>=0);
+    const states=['online','offline','unavailable'];
+    return data&&[true,false,null].includes(data.online)&&
+      [data.processing,data.today,data.total].every(count)&&
+      typeof data.todayComplete==='boolean'&&states.includes(data.bots?.trial)&&states.includes(data.bots?.lifetime);
+  }
+  function apply(data){if(active()&&valid(data))patchWsMonitor(panel,data);}
+  async function poll(){
+    pollTimer=null;
+    if(!active()||streaming||request)return;
+    const controller=new AbortController();request=controller;
+    const timeout=setTimeout(()=>controller.abort(),5000);
+    try{
+      const response=await fetch('/api/hd/monitor/ws',{cache:'no-store',signal:controller.signal});
+      const data=response.ok?await response.json():null;
+      if(request===controller&&!streaming)apply(data);
+    }catch{
+      if(request===controller&&!streaming)apply(null);
+    }finally{
+      clearTimeout(timeout);
+      if(request===controller){
+        request=null;
+        if(active()&&!streaming)pollTimer=setTimeout(poll,15000);
+      }
+    }
+  }
+  function fallback(){
+    if(!active())return;
+    closeStream();
+    if(!request&&!pollTimer)void poll();
+    clearTimeout(retryTimer);
+    retryTimer=setTimeout(connect,15000);
+  }
+  function arm(ms){
+    clearTimeout(watchdog);
+    watchdog=setTimeout(fallback,ms);
+  }
+  function connect(){
+    if(!active())return;
+    clearTimeout(retryTimer);
+    if(typeof EventSource!=='function'){if(!request&&!pollTimer)void poll();return;}
+    closeStream();
+    let source;
+    try{source=new EventSource('/api/hd/monitor/ws/events');}
+    catch{fallback();return;}
+    stream=source;
+    arm(5000); // A buffered/unsupported stream must not delay fallback.
+    source.addEventListener('snapshot',event=>{
+      if(!active()||stream!==source)return;
+      try{
+        const data=JSON.parse(event.data);
+        if(!valid(data))throw Error('invalid monitor frame');
+        streaming=true;stopPoll();apply(data);arm(35000);
+      }catch{fallback();}
+    });
+    source.addEventListener('heartbeat',()=>{
+      if(active()&&stream===source&&streaming)arm(35000);
+    });
+    source.onerror=()=>{if(active()&&stream===source)fallback();};
+  }
+  connect();
+  return stop;
+}
+window.addEventListener('pagehide',()=>closeWsMonitor());
+window.addEventListener('pageshow',event=>{if(event.persisted&&page==='ws')connectHD();});
+
 function connectHD() {
+  closeWsMonitor();closeWsMonitor=()=>{};
   clearTimeout(monitorTimer);
   clearTimeout(accountTimer);
   const service = page;
   if (!['ws','tt'].includes(service) || tiktokMaintenanceActive()) return;
   let panel = $('liveMonitor');
+  if(service==='ws'){
+    if(auditMode)patchWsMonitor(panel,null);
+    else closeWsMonitor=startWsMonitor(panel);
+    return;
+  }
   async function poll() {
     if (!panel.isConnected) return;
-    const readWS = async () => {
-      const controller=new AbortController(), timeout=setTimeout(()=>controller.abort(),5000);
-      try {
-        const response=await fetch('/api/hd/monitor/ws',{cache:'no-store',signal:controller.signal});
-        return response.ok ? await response.json() : null;
-      } finally { clearTimeout(timeout); }
-    };
-    const data = auditMode ? null : await (service==='ws'?readWS():hdAPI('monitor/'+service)).catch(()=>null);
+    const data = auditMode ? null : await hdAPI('monitor/'+service).catch(()=>null);
     if (!panel.isConnected) return;
     panel.outerHTML = liveMonitor(data);
     panel = $('liveMonitor');
