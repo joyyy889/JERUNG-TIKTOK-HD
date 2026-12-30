@@ -51,11 +51,11 @@
     return response.status === 204 ? null : response.json();
   }
 
-  function card(review, tr, controls = '') {
+  function card(review, tr, controls = '', ws = false) {
     return `<article class="tile ws-review-card">
       <strong>${escape(review.displayName)}</strong>
       <small>${tag(review.packageId, tr)} · <time datetime="${escape(review.createdAt)}">${date.format(new Date(review.createdAt))}</time></small>
-      <div class="stars" aria-label="${review.rating} / 5">${stars(review.rating)}</div>
+      <div class="stars"${ws ? ' role="img"' : ''} aria-label="${review.rating} / 5">${ws ? `<span class="review-star-filled" aria-hidden="true">${'★'.repeat(review.rating)}</span><span class="review-star-empty" aria-hidden="true">${'☆'.repeat(5 - review.rating)}</span>` : stars(review.rating)}</div>
       ${review.comment ? `<p>${escape(review.comment)}</p>` : ''}${controls}</article>`;
   }
 
@@ -77,7 +77,7 @@
       <div data-review-action>
         ${ws ? `<p>${tr('Type !review to the bot after a successful processing.', 'Taip !review kepada bot selepas pemprosesan berjaya.')}</p>` : ''}
       </div>
-      <div class="grid">
+      <div class="grid${ws ? ' ws-review-filters' : ''}">
         <label>${tr('Package', 'Pakej')}<select data-review-package>
           <option value="">${tr('All packages', 'Semua pakej')}</option>
           ${Object.entries(tags).filter(([id]) => ws || id !== 'weekly').map(([id, label]) =>
@@ -113,7 +113,7 @@
         if (id !== queryId) return;
         const average = result.average === null ? '—' : result.average.toFixed(1);
         summary.innerHTML = `<div class="price">${average} / 5</div><p>${result.total} ${tr('reviews', 'ulasan')}</p>`;
-        list.insertAdjacentHTML('beforeend', result.reviews.map(review => card(review, tr)).join(''));
+        list.insertAdjacentHTML('beforeend', result.reviews.map(review => card(review, tr, '', ws)).join(''));
         offset += result.reviews.length;
         more.hidden = !result.more;
         if (!offset) status.textContent = tr('No reviews to display.', 'Tiada ulasan untuk dipaparkan.');
@@ -132,7 +132,7 @@
           <input name="displayName" value="${escape(details.displayName)}" required maxlength="80"></label>
         <fieldset><legend>${tr('Rating', 'Penilaian')}</legend>
           <div class="review-stars">${[1, 2, 3, 4, 5].map(n => `<label>
-            <input type="radio" name="rating" value="${n}" required ${details.rating === n ? 'checked' : ''}> ${n} ★
+            <input type="radio" name="rating" value="${n}" required ${details.rating === n ? 'checked' : ''}> ${n} ${ws ? '<span class="review-option-star" aria-hidden="true">★</span>' : '★'}
           </label>`).join('')}</div>
         </fieldset>
         <label>${tr('Comment (optional, max 300 characters)', 'Komen (pilihan, maksimum 300 aksara)')}

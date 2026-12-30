@@ -212,3 +212,37 @@ body[data-page=ws] #live-reviews .review-stars input[type=radio]{
  appearance:auto;-webkit-appearance:auto;width:18px;height:18px;padding:0;margin:0;flex:none;accent-color:var(--accent)
 }
 body[data-page=ws] #live-reviews .review-stars label{min-height:44px;cursor:pointer;letter-spacing:0;font-size:16px}
+
+/* WhatsApp review filters and rating stars — keep the existing glass surfaces. */
+body[data-page=ws] #live-reviews .ws-review-filters {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: stretch;
+  margin-block: 10px;
+}
+body[data-page=ws] #live-reviews .ws-review-filters > label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+}
+body[data-page=ws] #live-reviews .ws-review-filters select {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: 48px;
+  padding: 8px 10px;
+  margin: 0;
+  text-overflow: ellipsis;
+}
+body[data-page=ws] #live-reviews :is(.review-star-empty, .review-option-star) {
+  color: #94a3b8;
+}
+body[data-page=ws] #live-reviews .review-star-filled,
+body[data-page=ws] #live-reviews .review-stars input:checked ~ .review-option-star {
+  color: #FFD700;
+  text-shadow: 0 0 8px rgb(255 215 0 / 35%);
+}
