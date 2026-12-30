@@ -10,8 +10,16 @@ const root=resolve(__dirname,'../public');
 const sample=resolve(root,'assets/before.mp4');
 const media={'html':'text/html','js':'text/javascript','css':'text/css','jpg':'image/jpeg','mp4':'video/mp4','mp3':'audio/mpeg'};
 const browserName=process.env.OCEAN_BROWSER||'chromium';
+let sseEnabled=false,sseFixture=null;
+const sseClients=new Set();
+const sseFrame=data=>'event: snapshot\ndata: '+JSON.stringify(data)+'\n\n';
 const server=createServer(async(req,res)=>{
   const path=new URL(req.url,'http://localhost').pathname;
+  if(path==='/api/hd/monitor/ws/events'&&sseEnabled){
+    res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store','X-Accel-Buffering':'no'});
+    sseClients.add(res);res.on('close',()=>sseClients.delete(res));
+    res.write(sseFrame(sseFixture));return;
+  }
   try {
     const file=resolve(root,'.'+(path==='/'?'/index.html':path));
     if(!file.startsWith(root+'/'))throw Error('path');
@@ -33,6 +41,7 @@ async function run(){
    if(url.origin!==origin){return route.abort();}
    if(!url.pathname.startsWith('/api/'))return route.continue();
    calls.push([url.pathname,route.request().method(),url.search]);
+   if(url.pathname==='/api/hd/monitor/ws/events'&&sseEnabled)return route.continue();
    const json=(obj,status=200)=>route.fulfill({json:obj,status});
    switch(url.pathname){
      case '/api/hd/account':return json(account);
@@ -342,6 +351,30 @@ async function run(){
  await page.emulateMedia({reducedMotion:'no-preference'});
  assert.equal(await page.locator('.ws-monitor-indicator').evaluate(el=>getComputedStyle(el).animationName),'none');
  await page.emulateMedia({reducedMotion:'reduce'});
+ // Exercise the real EventSource transport and in-place DOM updates.
+ sseEnabled=true;
+ sseFixture={online:true,bots:{trial:'online',lifetime:'online'},processing:1,today:7,total:45,todayComplete:true};
+ const beforeSsePolls=calls.filter(x=>x[0]==='/api/hd/monitor/ws').length;
+ await page.goto(origin+'/?page=ws');
+ await page.locator('.ws-monitor-indicator.is-online').waitFor();
+ await page.locator('#liveMonitor .stats strong').first().filter({hasText:'1'}).waitFor();
+ assert.equal(sseClients.size,1);
+ await page.locator('.ws-monitor-indicator').evaluate(el=>el.dataset.fixtureIdentity='preserved');
+ sseFixture={...sseFixture,processing:0,today:8,total:46};
+ for(const res of sseClients)res.write(sseFrame(sseFixture));
+ await page.locator('#liveMonitor .stats strong').first().filter({hasText:'0'}).waitFor();
+ assert.deepEqual(await page.locator('#liveMonitor .stats strong').allTextContents(),['0','8','46']);
+ assert.equal(await page.locator('.ws-monitor-indicator').getAttribute('data-fixture-identity'),'preserved');
+ assert.equal(calls.filter(x=>x[0]==='/api/hd/monitor/ws').length,beforeSsePolls);
+ // Force a dropped connection. Polling must resume without another DOM node.
+ sseEnabled=false;
+ wsMonitorFixture={...sseFixture,processing:2};
+ for(const res of sseClients)res.destroy();
+ await page.locator('#liveMonitor .stats strong').first().filter({hasText:'2'}).waitFor();
+ assert.equal(await page.locator('.ws-monitor-indicator').getAttribute('data-fixture-identity'),'preserved');
+ wsMonitorFixture=null;
+ await click('#back');
+ assert.equal(sseClients.size,0);
  // Deep link opens the correct page/form but preview and scripted input do not acknowledge it.
  for(const width of [390,1440]){
    await page.setViewportSize({width,height:844});
