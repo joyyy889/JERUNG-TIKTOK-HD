@@ -124,3 +124,12 @@ test('public WS monitor supports partial live data without exposing private fiel
   assert.deepEqual(await result.json(),{online:null,processing:null,today:8,total:50,todayComplete:true,bots:{trial:'online',lifetime:'unavailable'}});
   assert.equal((await get('tt')).status,503);
 });
+
+test('public homepage favicon references square PNG asset',async()=>{
+  const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
+  assert.match(html,/<link rel="icon" type="image\/png" sizes="192x192" href="\/favicon\.png">/);
+  const icon=await sharp(await readFile(new URL('../public/favicon.png',import.meta.url))).metadata();
+  assert.equal(icon.format,'png');
+  assert.equal(icon.width,192);
+  assert.equal(icon.height,192);
+});
