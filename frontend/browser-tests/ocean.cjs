@@ -36,7 +36,8 @@ async function run(){
    const json=(obj,status=200)=>route.fulfill({json:obj,status});
    switch(url.pathname){
      case '/api/hd/account':return json(account);
-     case '/api/hd/monitor/ws':case '/api/hd/monitor/tt':return json({online:true,processing:2,today:7,total:45});
+     case '/api/hd/monitor/ws':return json({online:false,bots:{trial:'online',lifetime:'offline'},processing:2,today:7,total:45,todayComplete:false});
+     case '/api/hd/monitor/tt':return json({online:true,processing:2,today:7,total:45});
      case '/api/hd/checker':return json({username:'test',stats:{views:10,likes:1,comments:1,shares:1,saves:1,engagement:30},technical:null});
      case '/api/hd/process':return route.fulfill({status:200,contentType:'application/x-ndjson',body:fail?'{"error":true}\n':'{"percent":42}\n{"download":"/download/fixture"}\n'});
      case '/api/hd/recipient':return json({recipient:'Test recipient',whatsapp:'60000000000',qr:'/assets/logo.jpg',revision:1,referral:'fixture'});
@@ -144,6 +145,9 @@ async function run(){
  assert.ok(await page.evaluate(()=>document.body.classList.contains('ambient-still')));
  await click('[data-action="go:ws"]');
  await waitText('#liveMonitor','Online');
+ await waitText('#liveMonitor','Lifetime: Offline · Trial: Online');
+ await waitText('#liveMonitor','Recorded today (partial)');
+ assert.deepEqual(await page.locator('#liveMonitor .stats strong').allTextContents(),['2','7','45']);
  assert.ok(await page.evaluate(()=>document.querySelector('.refined-product-hero').firstElementChild.classList.contains('comparison')));
  assert.equal(await page.locator('.package-trace').count(),4);
  await noOverflow();await checkWsPrices();await checkWsFeatures();await checkWsPayment();

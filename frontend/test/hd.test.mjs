@@ -95,3 +95,32 @@ test('HD accounts, image persistence, referral routing and server permissions',{
   await pool.execute("UPDATE hd_requests SET status='activated' WHERE id=?",[id]);
   assert.equal((await json('owner','admin/requests')).revenue,1990);
 });
+
+test('public WS monitor supports partial live data without exposing private fields or changing TT', async t=>{
+  const {createWsMonitor,signature}=await import('../server/ws-monitor.mjs');
+  const secret='b'.repeat(64), at=Date.parse('2026-12-30T10:00:00Z');
+  const monitor=createWsMonitor({secret,now:()=>at});
+  const app=express();
+  const listener=app.listen(0,'127.0.0.1');
+  t.after(()=>listener.close());
+  await once(listener,'listening');
+  const origin='http://127.0.0.1:'+listener.address().port;
+  app.post('/api/ws/monitor/snapshot',express.raw({type:'application/json',limit:'1kb'}),(req,res)=>{
+    res.sendStatus(monitor.accept({role:req.get('x-monitor-role'),time:req.get('x-monitor-time'),
+      mac:req.get('x-monitor-signature'),raw:req.body}));
+  });
+  mountHD(app,{publicOrigin:origin,pool:{execute:()=>assert.fail('monitor must not read website database')},
+    authenticate:()=>null,monitor:service=>service==='ws'?monitor.read():null});
+  const get=path=>fetch(origin+'/api/hd/monitor/'+path);
+  assert.equal((await get('ws')).status,503);
+  const raw=JSON.stringify({online:true,processing:1,today:8,total:50,
+    dayStart:Date.parse('2026-12-29T16:00:00Z'),todayComplete:true});
+  const post=mac=>fetch(origin+'/api/ws/monitor/snapshot',{method:'POST',body:raw,
+    headers:{'content-type':'application/json','x-monitor-role':'trial','x-monitor-time':String(at),'x-monitor-signature':mac}});
+  assert.equal((await post('0'.repeat(64))).status,401);
+  assert.equal((await post(signature(secret,'trial',String(at),raw))).status,204);
+  const result=await get('ws');
+  assert.equal(result.status,200);assert.match(result.headers.get('cache-control'),/no-store/);
+  assert.deepEqual(await result.json(),{online:null,processing:null,today:8,total:50,todayComplete:true,bots:{trial:'online',lifetime:'unavailable'}});
+  assert.equal((await get('tt')).status,503);
+});
