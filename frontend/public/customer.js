@@ -26,10 +26,13 @@ function liveMonitor(data) {
   const botStatus = page==='ws' && data?.bots
     ? 'Lifetime: '+state(data.bots.lifetime)+' · Trial: '+state(data.bots.trial)
     : (page==='ws'?'Lifetime · Trial · ':'')+status;
+  const indicator = data?.online === true ? 'online'
+    : data?.bots && Object.values(data.bots).includes('online') ? 'partial'
+    : data?.online === false ? 'offline' : 'unavailable';
   const partialDay=page==='ws' && data?.today != null && data.todayComplete===false;
   const labels = [tr('Processing now','Sedang diproses'),partialDay?tr('Recorded today (partial)','Direkod hari ini (separa)'):tr('Processed today','Diproses hari ini'),tr('Total processed','Jumlah diproses')];
   return `<section id="liveMonitor">
-    <div class="row"><h2>${page==='ws'?tr('Bot status','Status Bot'):tr('Engine status','Status Enjin')}</h2><small>${botStatus}</small></div>
+    <div class="row"><h2>${page==='ws'?tr('Bot status','Status Bot'):tr('Engine status','Status Enjin')}${page==='ws'?`<span class="ws-monitor-indicator is-${indicator}" aria-hidden="true"></span>`:''}</h2><small>${botStatus}</small></div>
     <div class="stats">${['processing','today','total'].map((key,i)=>`<div><strong>${data?.[key]?.toLocaleString() ?? (auditMode ? '0' : '—')}</strong><small>${labels[i]}</small></div>`).join('')}</div>
   </section>`;
 }

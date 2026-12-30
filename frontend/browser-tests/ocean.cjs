@@ -25,7 +25,7 @@ async function run(){
  const origin='http://127.0.0.1:'+server.address().port;
  const browser=await (browserName==='webkit'?webkit:chromium).launch(browserName==='chromium'&&process.env.OCEAN_CHROMIUM?{executablePath:process.env.OCEAN_CHROMIUM,args:['--no-sandbox']}:{});
  try {
- const calls=[];const reviewToken='A'.repeat(43)+'.'+'b'.repeat(64);let reviewOpened=0,reviewSubmitted=0;let account={login:'/auth/google'},fail=false;
+ const calls=[];const reviewToken='A'.repeat(43)+'.'+'b'.repeat(64);let reviewOpened=0,reviewSubmitted=0;let wsRatingFixture=null;let wsMonitorFixture=null;let account={login:'/auth/google'},fail=false;
  const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
  const page=await context.newPage();const errors=[];page.on('pageerror',err=>errors.push(err.message));
  await page.route('**/*',async route=>{
@@ -36,7 +36,7 @@ async function run(){
    const json=(obj,status=200)=>route.fulfill({json:obj,status});
    switch(url.pathname){
      case '/api/hd/account':return json(account);
-     case '/api/hd/monitor/ws':return json({online:false,bots:{trial:'online',lifetime:'offline'},processing:2,today:7,total:45,todayComplete:false});
+     case '/api/hd/monitor/ws':return json(wsMonitorFixture??{online:false,bots:{trial:'online',lifetime:'offline'},processing:2,today:7,total:45,todayComplete:false});
      case '/api/hd/monitor/tt':return json({online:true,processing:2,today:7,total:45});
      case '/api/hd/checker':return json({username:'test',stats:{views:10,likes:1,comments:1,shares:1,saves:1,engagement:30},technical:null});
      case '/api/hd/process':return route.fulfill({status:200,contentType:'application/x-ndjson',body:fail?'{"error":true}\n':'{"percent":42}\n{"download":"/download/fixture"}\n'});
@@ -48,7 +48,8 @@ async function run(){
      case '/api/ws/reviews/opened':
        if(route.request().method()!=='POST'||route.request().headers().authorization!=='Bearer '+reviewToken)return json({},403);
        reviewOpened++;return route.fulfill({status:204,body:''});
-     case '/api/ws/reviews':case '/api/tt/reviews':return json({reviews:[],average:null,total:0,more:false});
+     case '/api/ws/reviews':return json(wsRatingFixture??{reviews:[],average:null,total:0,more:false});
+     case '/api/tt/reviews':return json({reviews:[],average:null,total:0,more:false});
      default:return json({},403);
    }
  });
@@ -284,6 +285,43 @@ async function run(){
    await click('#language');await noOverflow();await checkWsPrices();await checkWsFeatures();await click('#language');
    await click('#back');await click('[data-action="go:tt"]');
  }
+ // WhatsApp summary and the single aggregate status indicator.
+ wsRatingFixture={reviews:[],average:4.6,total:17,more:false};
+ wsMonitorFixture={online:true,bots:{trial:'online',lifetime:'online'},processing:0,today:7,total:45,todayComplete:true};
+ await page.goto(origin+'/?page=ws');
+ await page.locator('.ws-summary-score').filter({hasText:'4.6 / 5'}).waitFor();
+ await page.locator('.ws-monitor-indicator.is-online').waitFor();
+ assert.equal(await page.locator('.ws-monitor-indicator').count(),1);
+ assert.notEqual(await page.locator('.ws-monitor-indicator').evaluate(el=>getComputedStyle(el).boxShadow),'none');
+ assert.equal(await page.locator('.ws-summary-count').innerText(),'17 reviews');
+ const fills=()=>page.locator('.ws-summary-star-clip').evaluateAll(nodes=>nodes.map(el=>el.getAttribute('width')));
+ assert.deepEqual(await fills(),['24.000','24.000','24.000','24.000','14.400']);
+ assert.equal(await page.locator('.ws-summary-star-gold').first().evaluate(el=>getComputedStyle(el).fill),'rgb(255, 215, 0)');
+ assert.equal(await page.locator('.ws-summary-star-gold').first().evaluate(el=>getComputedStyle(el).animationName),'none');
+ for(const width of [320,390,768,1440]){
+   await page.setViewportSize({width,height:844});await noOverflow();
+   assert.ok(await page.locator('.ws-summary-stars').evaluate(el=>{
+     const r=el.getBoundingClientRect(),c=el.closest('section').getBoundingClientRect();
+     return r.left>=c.left&&r.right<=c.right;
+   }));
+ }
+ await page.emulateMedia({reducedMotion:'no-preference'});
+ assert.equal(await page.locator('.ws-summary-star-gold').first().evaluate(el=>getComputedStyle(el).animationName),'ws-summary-shimmer');
+ await page.emulateMedia({reducedMotion:'reduce'});
+ wsRatingFixture={reviews:[],average:null,total:0,more:false};
+ await page.locator('[data-review-rating]').selectOption('1');
+ await page.locator('.ws-summary-score').filter({hasText:'— / 5'}).waitFor();
+ assert.deepEqual(await fills(),Array(5).fill('0.000'));
+ wsRatingFixture={reviews:[],average:5,total:17,more:false};
+ await click('#language');
+ await waitText('.ws-summary-count','17 ulasan');
+ assert.deepEqual(await fills(),Array(5).fill('24.000'));
+ await click('#language');
+ wsRatingFixture=null;wsMonitorFixture=null;
+ await page.reload();
+ await page.locator('.ws-monitor-indicator.is-partial').waitFor();
+ assert.equal(await page.locator('.ws-monitor-indicator').count(),1);
+ assert.equal(await page.locator('.ws-monitor-indicator').evaluate(el=>getComputedStyle(el).boxShadow),'none');
  // Deep link opens the correct page/form but preview and scripted input do not acknowledge it.
  for(const width of [390,1440]){
    await page.setViewportSize({width,height:844});

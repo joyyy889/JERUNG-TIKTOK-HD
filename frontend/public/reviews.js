@@ -13,6 +13,20 @@
     day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC'
   });
   const stars = n => '★'.repeat(n).padEnd(5, '☆');
+  // The numeric score already provides the accessible rating; stars are decorative.
+  function summaryStars(average) {
+    const score = Number.isFinite(average) ? Math.max(0, Math.min(5, average)) : 0;
+    const shape = 'M12 1.5l3.2 6.5 7.2 1-5.2 5.1 1.2 7.2-6.4-3.4-6.4 3.4 1.2-7.2-5.2-5.1 7.2-1z';
+    return `<div class="ws-summary-stars" aria-hidden="true">${Array.from({length: 5}, (_, i) => {
+      const width = (24 * Math.max(0, Math.min(1, score - i))).toFixed(3);
+      return `<svg class="ws-summary-star" viewBox="0 0 24 24" focusable="false">
+        <path class="ws-summary-star-empty" d="${shape}"/>
+        <svg class="ws-summary-star-clip" width="${width}" height="24" overflow="hidden">
+          <path class="ws-summary-star-gold" d="${shape}"/>
+        </svg>
+      </svg>`;
+    }).join('')}</div>`;
+  }
   let token;
   let acknowledged;
   const signedPattern=/^[A-Za-z0-9_-]{43}\.[a-f0-9]{64}$/;
@@ -112,7 +126,11 @@
         const result = await request(endpoint + '?' + query);
         if (id !== queryId) return;
         const average = result.average === null ? '—' : result.average.toFixed(1);
-        summary.innerHTML = `<div class="price">${average} / 5</div><p>${result.total} ${tr('reviews', 'ulasan')}</p>`;
+        summary.innerHTML = ws
+          ? `<div class="price ws-summary-score">${average} <span class="ws-summary-scale">/ 5</span></div>
+             ${summaryStars(result.average)}
+             <p class="ws-summary-count">${result.total} ${tr('reviews', 'ulasan')}</p>`
+          : `<div class="price">${average} / 5</div><p>${result.total} ${tr('reviews', 'ulasan')}</p>`;
         list.insertAdjacentHTML('beforeend', result.reviews.map(review => card(review, tr, '', ws)).join(''));
         offset += result.reviews.length;
         more.hidden = !result.more;

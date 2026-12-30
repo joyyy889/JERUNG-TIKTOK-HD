@@ -246,3 +246,87 @@ body[data-page=ws] #live-reviews .review-stars input:checked ~ .review-option-st
   color: #FFD700;
   text-shadow: 0 0 8px rgb(255 215 0 / 35%);
 }
+
+/* Minimal WhatsApp review summary: no impact on TikTok or review forms. */
+body[data-page=ws] #live-reviews [data-review-summary]:not(:empty) {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding-block: 12px 18px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid rgb(195 232 242 / 22%);
+}
+body[data-page=ws] #live-reviews .ws-summary-score {
+  color: #65efbc;
+  font-size: clamp(34px, 8vw, 46px);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+body[data-page=ws] #live-reviews .ws-summary-scale {
+  color: #b8cbd4;
+  font-size: .55em;
+  font-weight: 500;
+}
+body[data-page=ws] #live-reviews .ws-summary-stars {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  max-width: 100%;
+}
+body[data-page=ws] #live-reviews .ws-summary-star {
+  display: block;
+  width: clamp(19px, 5vw, 26px);
+  height: auto;
+  overflow: visible;
+}
+body[data-page=ws] #live-reviews .ws-summary-star-empty { fill: #94a3b8; }
+body[data-page=ws] #live-reviews .ws-summary-star-clip {
+  overflow: hidden;
+}
+body[data-page=ws] #live-reviews .ws-summary-star-gold {
+  fill: #FFD700;
+}
+body[data-page=ws] #live-reviews .ws-summary-star:has(.ws-summary-star-clip:not([width="0.000"])) {
+  filter: drop-shadow(0 0 4px rgb(255 215 0 / 28%));
+}
+body[data-page=ws] #live-reviews .ws-summary-count {
+  color: #b8cbd4;
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  body[data-page=ws] #live-reviews .ws-summary-star-gold {
+    animation: ws-summary-shimmer 4s ease-in-out 1;
+  }
+}
+@keyframes ws-summary-shimmer {
+  0%, 100% { fill: #FFD700; }
+  50% { fill: #ffe78a; }
+}
+
+/* One indicator for the combined WhatsApp monitor; text retains per-bot status. */
+body[data-page=ws] #app #liveMonitor h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+body[data-page=ws] #liveMonitor .ws-monitor-indicator {
+  display: inline-block;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #94a3b8;
+}
+body[data-page=ws] #liveMonitor .ws-monitor-indicator.is-online {
+  background: #65efbc;
+  box-shadow: 0 0 4px #65efbc, 0 0 9px rgb(101 239 188 / 65%);
+}
+body[data-page=ws] #liveMonitor .ws-monitor-indicator.is-partial {
+  background: #f2bd62;
+}
+body[data-page=ws] #liveMonitor .ws-monitor-indicator.is-offline {
+  background: #ff7777;
+}
