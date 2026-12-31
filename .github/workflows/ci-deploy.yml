@@ -2,7 +2,7 @@ name: CI and Dokku deploy
 
 on:
   push:
-    branches: [main]
+    branches: [main, audit/phase3-dokku-readonly]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -161,7 +161,7 @@ jobs:
         run: git push --force "ssh://dokku@${DOKKU_HOST}/jerung-tiktok-hd" HEAD:master
 
   phase3-access-audit:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/audit/phase3-dokku-readonly'
+    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/audit/phase3-dokku-readonly'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: production
@@ -209,3 +209,68 @@ jobs:
           unset flag
           echo "No config writes, deploy, restarts or database changes performed."
           echo "config:set authority remains untested (read-only audit)."
+
+      - name: Remaining Phase 3 metadata-only checks
+        env:
+          DOKKU_HOST: ${{ secrets.DOKKU_HOST }}
+        run: |
+          set -euo pipefail
+          remote=(ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 "dokku@${DOKKU_HOST}")
+          # No application or key arguments; no configuration mutation can occur.
+          for cmd in config:set config:unset; do
+            result=$(timeout 20s "${remote[@]}" "$cmd" 2>&1) && rc=0 || rc=$?
+            if printf '%s\n' "$result" | grep -Eqi 'not authorized|permission denied|access denied|not allowed|forbidden'; then
+              echo "$cmd: denied"
+            elif printf '%s\n' "$result" | grep -Eqi 'usage|required|arguments|app name|must specify|specify an app'; then
+              echo "$cmd: command reached validation without arguments; write authority unproven"
+            else
+              echo "$cmd: inconclusive (exit $rc); write authority unproven"
+            fi
+            unset result
+          done
+          if app_list=$(timeout 20s "${remote[@]}" apps:list 2>/dev/null); then
+            echo "apps:list: readable"
+            stage_list=$(printf '%s\n' "$app_list" | grep -Ei '^[[:space:]]*jerung[-_a-z0-9]*(stage|staging|preview|test|uat)[-_a-z0-9]*[[:space:]]*$' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' || true)
+            if [[ -z "$stage_list" ]]; then echo "JERUNG staging app: none visible"; else
+              while IFS= read -r stage; do
+                echo "JERUNG staging candidate: $stage"
+                if timeout 20s "${remote[@]}" git:report "$stage" >/dev/null 2>&1; then echo "Stage git:report readable: $stage"; else echo "Stage git:report unavailable: $stage"; fi
+              done <<< "$stage_list"
+            fi
+            unset app_list stage_list
+          else echo "apps:list: unavailable"; fi
+          # One short-lived container; do not start the web server, write files,
+          # modify config, or read customer records. Only metadata queries.
+          program=$(base64 -w0 <<'PHASE3_JS'
+          const mysql=require("mysql2/promise"); const env=process.env;
+          const state=k=>env[k]?"present-nonempty":"missing-or-empty";
+          const safe=s=>/^[A-Za-z0-9_]{1,128}$/.test(s);
+          const emit=(tag,obj)=>console.log("PHASE3_SAFE "+tag+" "+JSON.stringify(obj));
+          (async()=>{
+            emit("runtime",Object.fromEntries(["GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET","OWNER_EMAIL","HD_LOCAL_SESSION_SECRET","HD_LOCAL_LEDGER_MODULE","HD_DATABASE_USER","HD_DATABASE_PASSWORD","HD_DATABASE_NAME","HD_DATABASE_SOCKET"].map(k=>[k,state(k)])));
+            emit("flags",{sessionSecretMin32:(env.SESSION_SECRET||"").length>=32,localProcessingEnabled:env.HD_LOCAL_PROCESSING==="1"});
+            let c;try{
+              c=await mysql.createConnection({user:env.HD_DATABASE_USER,password:env.HD_DATABASE_PASSWORD,database:env.HD_DATABASE_NAME,connectTimeout:5000,...(env.HD_DATABASE_SOCKET?{socketPath:env.HD_DATABASE_SOCKET}:{host:env.HD_DATABASE_HOST,port:Number(env.HD_DATABASE_PORT||3306)})});
+              const [tables]=await c.query("SELECT TABLE_NAME name, ENGINE engine FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() ORDER BY TABLE_NAME LIMIT 100");
+              const names=tables.filter(t=>safe(t.name)).map(t=>({name:t.name,engine:safe(t.engine||"")?t.engine:null}));
+              emit("tables",names);
+              const [cols]=await c.query("SELECT TABLE_NAME t,COLUMN_NAME c,DATA_TYPE ty,COLUMN_KEY k FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() ORDER BY TABLE_NAME,ORDINAL_POSITION LIMIT 500");
+              const related=/session|local|subscription|entitlement|usage|quota|payment|request|profile|customer|user|ledger|processing|jobs/i;
+              emit("columns",cols.filter(x=>related.test(x.t)&&safe(x.t)&&safe(x.c)&&safe(x.ty)).map(x=>({table:x.t,column:x.c,type:x.ty,key:["PRI","UNI","MUL",""].includes(x.k)?x.k:""})));
+              const [grants]=await c.query("SHOW GRANTS FOR CURRENT_USER");
+              const permissions=[];for (const row of grants) {const val=String(Object.values(row)[0]);const m=val.match(/^GRANT (.+?) ON (.+?) TO /i);if(!m)continue; const scope=m[2].replace(/`/g,""); if(scope!=="*.*"&&!scope.startsWith(env.HD_DATABASE_NAME+"."))continue;
+                const privs=m[1].split(",").map(s=>s.trim().toUpperCase()).filter(s=>/^(SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|INDEX|REFERENCES|ALL PRIVILEGES|USAGE|CREATE TEMPORARY TABLES)$/.test(s));
+                const target=scope==="*.*"?"global":scope.split(".").pop();
+                if(target==="*"||target==="global"||safe(target))permissions.push({target,privileges:privs});
+              }
+              emit("app-grants",permissions);
+              emit("schema-read","confirmed");
+            }catch(e){emit("schema-read","failed");}finally{if(c)await c.end()}
+          })().catch(()=>emit("schema-read","failed"));
+          PHASE3_JS
+          )
+          output=$(timeout 60s "${remote[@]}" "run --no-tty jerung-tiktok-hd node -e 'eval(Buffer.from(\"$program\",\"base64\").toString())'" 2>/dev/null) && rc=0 || rc=$?
+          printf '%s\n' "$output" | grep '^PHASE3_SAFE ' || true
+          if ! printf '%s\n' "$output" | grep -q '^PHASE3_SAFE schema-read '; then echo "Read-only schema probe unavailable (exit $rc)"; fi
+          unset program output
+          echo "No config mutation, restart, deploy, schema migration or customer record read performed."
