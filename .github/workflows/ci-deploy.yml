@@ -46,6 +46,7 @@ jobs:
 
   browser:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -55,9 +56,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: playwright-npm-${{ runner.os }}-1.62.1
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ matrix.browser }}-1.62.1
       - name: Install browser test runner
-        run: npm install --prefix "$RUNNER_TEMP/jerung-browser" --no-package-lock playwright@1.62.1
+        timeout-minutes: 5
+        run: npm install --fetch-retries=2 --prefix "$RUNNER_TEMP/jerung-browser" --no-package-lock playwright@1.62.1
       - name: Install browser
+        timeout-minutes: 8
         run: |
           "$RUNNER_TEMP/jerung-browser/node_modules/.bin/playwright" install --with-deps ${{ matrix.browser }}
       - name: Build frontend

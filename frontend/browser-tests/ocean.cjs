@@ -82,7 +82,7 @@ async function run(){
  assert.ok(await page.locator('#postGuideDetails a[href*="tiktokstudio"]').count()>0);
  await noOverflow();
  // Signed-in account, actual endpoint dispatch and strict trial limits.
- account={email:'test@example.invalid',now:Date.now(),processing:true,usage:{plan:'trial',remaining:3,resetAt:null}};
+ account={email:'test@example.invalid',now:Date.now(),processing:true,codecOptimization:true,usage:{plan:'trial',remaining:3,resetAt:null}};
  await page.reload();await click('[data-action="go:tt"]');await waitText('#usage','3/3');
  await click('[data-action="method:resolution"]');
  assert.equal(await page.locator('#target option[value="2160p"]').evaluate(option=>option.disabled),true,'4K option must be disabled on Trial');
@@ -97,6 +97,17 @@ async function run(){
  fail=true;await click('[data-action="startJob"]');await waitText('#jobPanel','Processing Failed');
  fail=false;await click('[data-action="retryJob"]');await page.locator('#jobOutput a').waitFor();
  await click('[data-action="resetJob"]');
+ await click('[data-action="method:jerung"]');
+ await page.locator('#videoFile').setInputFiles(sample);
+ await page.locator('#fileMetadata').filter({hasText:'Video Bitrate'}).waitFor();
+ assert.equal(await page.locator('input[name="codecMode"][value="original"]').isChecked(),true);
+ await page.locator('input[name="codecMode"][value="optimized"]').check();
+ await waitText('#codecModeStatus','lossy');
+ await click('[data-action="startJob"]');
+ await page.locator('#jobOutput a').waitFor();
+ assert.ok(calls.some(r=>r[0]==='/api/hd/process'&&r[2].includes('codecMode=optimized')));
+ await click('[data-action="resetJob"]');
+ assert.equal(await page.locator('input[name="codecMode"][value="original"]').isChecked(),true);
  await click('[data-action="pay:Monthly"]');await waitText('#recipient','Test recipient');assert.ok(await page.locator('#payForm button:enabled').count());
  await click('[data-action="closePay"]');
  await click('[data-action="go:checker"]');await page.locator('#link').fill('https://www.tiktok.com/@test/video/123');await click('[data-action="check"]');await waitText('#results','@test');

@@ -163,3 +163,34 @@ Run V4 on representative clips and manually check playback and delivered TikTok 
 H.264 never uses forced CFR duplication/drop; the final video sample count and presentation timestamps are checked against source. The native HEVC route preserves the entire video stsd and all media sample timing/configuration tables, including Dolby Vision. Movie and track presentation durations and edit-list segment durations are rescaled to 1000 ticks/s with cumulative rounding; media times and rates remain unchanged. The audio tail still replaces exactly four AAC packets without altering their timing. Final output must pass structural sample checks, presentation timeline checks, packet/configuration checks, decoded frame comparison and strict A/V decoding before publication. Unsupported or incompatible layouts fail with a diagnostic; no transcoding bypass guarantee.
 
 Regression tests cover ordinary H.264 and HEVC files; run the actual Dolby Vision MOV and jittered H.264 reference files separately before deployment.
+
+## Smart Codec Optimization (HQ)
+
+Original remains the default and preserves AVC/HEVC exactly. Select
+`--codec-mode optimized` (JS option `codecMode: 'optimized'`) explicitly
+to encode compatible 8-bit SDR AVC to HEVC once, then apply the same Nova V3.1
+patch. HEVC (including supported HDR inputs) follows the normal copy path even
+when Optimized is selected. HDR AVC, unusual chroma/bit depth or unsupported
+signaling must use Original; no implicit HDR-to-SDR transformation is allowed.
+Audio must satisfy the normal Nova input contract. The original AAC track,
+presentation timestamps and sync are checked across the optional HEVC encode.
+The final patch verifies the encoded core, not the pre-encode AVC packet bytes.
+
+```sh
+npm --prefix video-engine run optimize -- input.mp4 output.mp4 --codec-mode optimized
+```
+
+CPU libx265 is the default. An explicitly provisioned local worker can set
+`JERUNG_CODEC_ENCODER=hevc_nvenc`; a bounded synthetic preflight checks encoder
+availability before any source encode. If unavailable, choose CPU before
+processing; never retry a source encode after failure. No cloud GPU integration
+is enabled or provisioned. The policy uses bitrate per pixel per frame as a
+coarse density proxy, adaptive CRF and a bounded peak rate for high-density
+inputs, not a guaranteed size or visual-quality target. Some content can become
+larger; the user must explicitly choose the lossy mode.
+
+Benchmark with `python3 video-engine/benchmarks/smart-codec.py` on Linux. The
+script creates short synthetic samples, checks Nova and strict decode, logs
+wall/CPU time, maximum child RSS (not aggregate simultaneous memory), bitrates,
+file sizes, frame counts and SSIM against the source. Real footage, device
+playback, TikTok and hardware encoder testing remain separate.

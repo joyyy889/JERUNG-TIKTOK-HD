@@ -8,11 +8,13 @@ export function processingRoute(usage,processVideo) {
     if (!limits.has(plan) || (plan==='trial' && !(account.remaining>0)) ||
         (plan==='monthly' && !(account.expiresAt>Date.now()))) return res.sendStatus(403);
     const size = Number(req.get('content-length'));
-    const {method,target,format} = req.query;
+    const {method,target,format,codecMode='original'} = req.query;
     if (!Number.isSafeInteger(size) || size<=0 || size>limits.get(plan)*1000000) return res.sendStatus(413);
-    if (!['mp4','mov'].includes(format) || !['jerung','hdr','resolution'].includes(method) ||
+    if (!['original','optimized'].includes(codecMode) || (codecMode==='optimized'&&method!=='jerung') ||
+        !['mp4','mov'].includes(format) || !['jerung','hdr','resolution'].includes(method) ||
         !['720p','1080p','1440p','2160p'].includes(target) ||
         (plan==='trial' && method==='resolution' && !['720p','1080p'].includes(target))) return res.sendStatus(400);
+    if (codecMode==='optimized' && processVideo.supportsCodecOptimization !== true) return res.sendStatus(503);
     const cancel = new AbortController();
     res.once('close',()=>cancel.abort());
     res.type('application/x-ndjson').set('X-Accel-Buffering','no');
@@ -21,7 +23,7 @@ export function processingRoute(usage,processVideo) {
     };
     try {
       const output = await processVideo({
-        userId:req.hd.id,plan,method,target,format,size,input:req,signal:cancel.signal,
+        userId:req.hd.id,plan,method,target,format,codecMode,size,input:req,signal:cancel.signal,
         onProgress:percent=>{
           if (Number.isFinite(percent) && percent>=0 && percent<=100) send({percent});
         }

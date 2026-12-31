@@ -11,15 +11,18 @@ function track(kind,codec,hdr=false) {
  const handler=box('hdlr',uint(0,0),Buffer.from(kind));
  const mdhd=box('mdhd',uint(0,0,0,600,1200,0));
  const extension=hdr?box('colr',Buffer.from('nclx'),Buffer.from([0,9,0,16,0,9,0])):Buffer.alloc(0);
- const sample=box(codec,Buffer.alloc(78),extension);
+ const dimensions=Buffer.alloc(78);dimensions.writeUInt16BE(1920,24);dimensions.writeUInt16BE(1080,26);
+ const sample=box(codec,dimensions,extension);
  const stsd=box('stsd',uint(0,1),sample);
  const stts=box('stts',uint(0,1,60,20));
- return box('trak',box('mdia',handler,mdhd,box('minf',box('stbl',stsd,stts))));
+ const stsz=box('stsz',uint(0,1000,60));
+ return box('trak',box('mdia',handler,mdhd,box('minf',box('stbl',stsd,stts,stsz))));
 }
 test('bounded MP4/MOV scan reports source codecs, HDR, and average frame rate',async()=>{
  const b=new Blob([box('ftyp',Buffer.from('isom')),box('mdat',Buffer.alloc(1024)),box('moov',track('vide','hvc1',true),track('soun','mp4a'))]);
  const result=await scope.read(b);
  assert.equal(result.videoCodec,'HEVC / H.265');assert.equal(result.fps,30);
+ assert.equal(result.videoBitrate,240000);assert.equal(result.width,1920);assert.equal(result.height,1080);
  assert.equal(result.range,'HDR');assert.equal(result.audio,'AAC / MPEG-4 Audio');
  assert.equal(scope.inspect(b),scope.inspect(b),'same file cached');
 });

@@ -5,6 +5,7 @@ const packageLimit = () => packageId()==='lifetime' ? '1 GB' : limits[packageId(
 const auditBusy = () => jobStage==='upload' || jobStage==='process';
 function canStart() {
   if (!file || !validSize(file.size,packageId()) || auditBusy()) return false;
+  if(method==='jerung'&&codecMode==='optimized'&&!auditMode&&customer?.codecOptimization!==true)return false;
   if (auditMode) return auditAccount && (auditPackage!=='trial'||auditUsed<3);
   const u = customer?.usage;
   return customer?.processing && u && (u.plan!=='trial'||u.remaining>0) &&
@@ -24,6 +25,7 @@ function updateUpload() {
   if (!auditMode) $('uploadNote').textContent = customer?.processing && customer?.usage ? '' : customer?.email || customer?.login===null ? tr('Processing is currently unavailable.','Pemprosesan tidak tersedia buat masa ini.') : tr('Sign in to check processing availability.','Log masuk untuk semak ketersediaan pemprosesan.');
   if (!auditBusy() && jobStage==='idle') document.querySelector('[data-action="startJob"]').disabled=!canStart();
   updateUpgradeHint();
+  updateCodecControls();
 }
 function workflow() { return '<section id="jobPanel" hidden aria-live="polite"></section>'; }
 
@@ -34,6 +36,7 @@ function jobView() {
   const start = document.querySelector('[data-action="startJob"]');
   for (const el of document.querySelectorAll('.method-choice,#target,#videoFile,#changeVideo'))
     el.disabled = busy || (el.dataset.action==='remove' && !file);
+  updateCodecControls();
   $('uploadPanel').hidden = jobStage==='error' || (busy && revealed);
   panel.hidden = !($('uploadPanel').hidden);
   if (jobStage==='done') {
@@ -77,7 +80,7 @@ function resetJob(clear=false) {
   jobStage='idle';
   if (clear) {
     if (url) URL.revokeObjectURL(url);
-    url=file=meta=null;mediaInfo=null;
+    url=file=meta=null;mediaInfo=null;codecMode='original';
     sample=false;
     uploadError='';
   }
@@ -105,6 +108,7 @@ function startJob() {
   }
   const xhr = jobRequest = new XMLHttpRequest();
   const params = new URLSearchParams({method,target,format:file.name.split('.').pop().toLowerCase()});
+  if(method==='jerung')params.set('codecMode',codecMode);
   xhr.open('POST','/api/hd/process?'+params);
   xhr.setRequestHeader('Content-Type','application/octet-stream');
   function progress(stage,value) {
