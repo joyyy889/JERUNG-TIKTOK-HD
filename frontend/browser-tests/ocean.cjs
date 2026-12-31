@@ -6,9 +6,9 @@ const {createServer}=require('node:http');
 const {resolve,extname}=require('node:path');
 const {once}=require('node:events');
 const {chromium,webkit}=require('playwright');
-const root=resolve(__dirname,'../public');
+const root=resolve(__dirname,'../dist');
 const sample=resolve(root,'assets/before.mp4');
-const media={'html':'text/html','js':'text/javascript','css':'text/css','jpg':'image/jpeg','mp4':'video/mp4','mp3':'audio/mpeg'};
+const media={'html':'text/html','js':'text/javascript','mjs':'text/javascript','css':'text/css','jpg':'image/jpeg','mp4':'video/mp4','mp3':'audio/mpeg'};
 const browserName=process.env.OCEAN_BROWSER||'chromium';
 const server=createServer(async(req,res)=>{
   const path=new URL(req.url,'http://localhost').pathname;
@@ -119,6 +119,23 @@ async function run(){
    await noOverflow();await click('[data-action="go:ws"]');await noOverflow();
    await click('#back');await click('[data-action="go:tt"]');
  }
+ // The real worker must load and reject malformed input on both browser engines.
+ const local=await page.evaluate(()=>new Promise((resolve,reject)=>{const worker=new Worker('/client-engine/worker.mjs',{type:'module'});const timer=setTimeout(()=>{worker.terminate();reject(Error('worker timeout'))},10000);worker.onerror=()=>{clearTimeout(timer);worker.terminate();reject(Error('worker load failed'))};worker.onmessage=e=>{clearTimeout(timer);worker.terminate();resolve(e.data)};worker.postMessage({type:'inspect',file:new Blob(['invalid'])})}));
+ assert.equal(local.type,'capabilities');assert.equal(local.capabilities.original,false);assert.equal(local.capabilities.hdr,false);assert.deepEqual(local.capabilities.resolutions,[]);
+ // Simulated capability result: unsupported methods lock, no upload fallback.
+ account={email:'test@example.invalid',now:Date.now(),processing:true,codecOptimization:true,localProcessing:true,usage:{plan:'trial',remaining:3,resetAt:null}};
+ await page.addInitScript(()=>{const NativeWorker=window.Worker;window.Worker=class extends NativeWorker{postMessage(data,...rest){if(data.type==='inspect'){setTimeout(()=>this.onmessage?.({data:{type:'capabilities',capabilities:{original:true,optimized:false,hdr:false,resolutions:['720p']}}}),0);return}super.postMessage(data,...rest)}}});
+ await page.reload();await click('[data-action="go:tt"]');await waitText('#usage','3/3');await page.locator('#videoFile').setInputFiles(sample);
+ await page.locator('[data-action="startJob"]:enabled').waitFor();
+ assert.equal(await page.locator('[data-action="method:hdr"]').isDisabled(),true);
+ assert.equal(await page.locator('input[value="optimized"]').isDisabled(),true);
+ await click('[data-action="method:resolution"]');
+ assert.equal(await page.locator('#target option[value="1080p"]').evaluate(x=>x.disabled),true);
+ assert.equal(await page.locator('#target').inputValue(),'720p');
+ const prior=calls.filter(r=>r[0]==='/api/hd/process').length;
+ await click('[data-action="startJob"]');await waitText('#jobPanel','Processing Failed');
+ assert.ok(calls.some(r=>r[0]==='/api/hd/local-authorize'));
+ assert.equal(calls.filter(r=>r[0]==='/api/hd/process').length,prior,'no upload fallback');
  assert.deepEqual(errors,[]);
  console.log(browserName+': passed responsive layout, reduced motion, navigation, live API wiring, packages, tutorial, metadata, processing success/retry/download, guide, checkout and checker smoke tests');
  }finally{await browser.close();server.close()}

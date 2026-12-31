@@ -4,6 +4,7 @@ const packageId = () => auditMode ? auditPackage : customer?.usage?.plan || 'tri
 const packageLimit = () => packageId()==='lifetime' ? '1 GB' : limits[packageId()]+' MB';
 const auditBusy = () => jobStage==='upload' || jobStage==='process';
 function canStart() {
+  if (!localAvailable()) return false;
   if (!file || !validSize(file.size,packageId()) || auditBusy()) return false;
   if(method==='jerung'&&codecMode==='optimized'&&!auditMode&&customer?.codecOptimization!==true)return false;
   if (auditMode) return auditAccount && (auditPackage!=='trial'||auditUsed<3);
@@ -26,6 +27,7 @@ function updateUpload() {
   if (!auditBusy() && jobStage==='idle') document.querySelector('[data-action="startJob"]').disabled=!canStart();
   updateUpgradeHint();
   updateCodecControls();
+  localControls();
 }
 function workflow() { return '<section id="jobPanel" hidden aria-live="polite"></section>'; }
 
@@ -37,6 +39,7 @@ function jobView() {
   for (const el of document.querySelectorAll('.method-choice,#target,#videoFile,#changeVideo'))
     el.disabled = busy || (el.dataset.action==='remove' && !file);
   updateCodecControls();
+  localControls();
   $('uploadPanel').hidden = jobStage==='error' || (busy && revealed);
   panel.hidden = !($('uploadPanel').hidden);
   if (jobStage==='done') {
@@ -73,6 +76,7 @@ function stopJob() {
   jobRequest = null;
   current?.abort();
   revealed=false;
+  cleanLocalOutput();
   downloadURL=null;
 }
 function resetJob(clear=false) {
@@ -106,6 +110,7 @@ function startJob() {
     jobView();
     return;
   }
+  if(localEnabled()){startLocalJob();return;}
   const xhr = jobRequest = new XMLHttpRequest();
   const params = new URLSearchParams({method,target,format:file.name.split('.').pop().toLowerCase()});
   if(method==='jerung')params.set('codecMode',codecMode);

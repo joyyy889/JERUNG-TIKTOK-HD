@@ -124,6 +124,7 @@ function updateCodecControls(){
  const advice=$('bitrateAdvice');
  const m=bitrateAdvice(mediaInfo);
  advice.hidden=!m?.recommend||!file||method!=='jerung';
+ if(localEnabled()&&localCaps()&&!localCaps().optimized)advice.hidden=true;
  if(!advice.hidden)advice.textContent=tr(
    'High AVC bitrate ('+m.videoMbps.toFixed(1)+' Mbps). Optimized may reduce video data by ~'+(m.estimatedSavingsMB?.toFixed(1)??'—')+' MB; final file size and quality vary.',
    'Bitrate AVC tinggi ('+m.videoMbps.toFixed(1)+' Mbps). Optimized mungkin kurangkan data video ~'+(m.estimatedSavingsMB?.toFixed(1)??'—')+' MB; saiz akhir dan kualiti berbeza.');

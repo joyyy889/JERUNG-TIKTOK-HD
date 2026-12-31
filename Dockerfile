@@ -13,6 +13,9 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 COPY frontend/server/ ./server/
 COPY frontend/public/ ./site/
+COPY frontend/client-engine/ ./client-engine/
+COPY frontend/client-build.mjs ./client-build.mjs
+RUN node client-build.mjs /app/site/client-engine
 # The admin page is served only through the guarded /joyniky/ route.
 COPY frontend/public/joyniky/index.html ./admin/index.html
 RUN rm -rf ./site/joyniky
