@@ -67,17 +67,16 @@ async function run(){
  const click=(selector)=>page.locator(selector).click();
  const waitText=(selector,value)=>page.locator(selector).filter({hasText:value}).waitFor();
  async function noOverflow(){assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'horizontal overflow '+await page.evaluate(()=>document.documentElement.scrollWidth));}
- const wsOffers=[['Weekly','RM10','RM6'],['Monthly','RM25','RM16'],['Lifetime','RM80','RM60']];
+ const wsOffers=[['Weekly','RM10'],['Monthly','RM25'],['Lifetime','RM80']];
  async function checkWsPrices(){
-   for(const [plan,oldPrice,price] of wsOffers){
+   for(const [plan,price] of wsOffers){
      const card=page.locator('#ws-packages article').filter({has:page.locator('[data-action="contact:'+plan+'"]')});
-     assert.equal(await card.locator('s').innerText(),oldPrice);
+     assert.equal(await card.locator('s').count(),0);
      assert.equal(await card.locator('.price').innerText(),price);
-     assert.equal(await card.locator('.promo').innerText(),'LIMITED TIME OFFER');
-     assert.ok(await card.locator('.promo').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'overflowing promotion notice');
+     assert.equal(await card.locator('.promo').count(),0);
    }
    assert.ok(!(await page.locator('#ws-packages').innerText()).includes('RM100'));
-   assert.equal(await page.locator('#ws-packages .promo').count(),3);
+   assert.equal(await page.locator('#ws-packages .promo').count(),0);
    assert.equal(await page.locator('.ws-trial .promo').count(),0);
  }
  async function checkWsFeatures(){
@@ -121,7 +120,7 @@ async function run(){
    assert.equal(await page.locator('#ws-packages .refined-common').count(),0);
  }
  async function checkWsPayment(){
-   for(const [plan,,price] of wsOffers){
+   for(const [plan,price] of wsOffers){
      await click('[data-action="contact:'+plan+'"]');
      assert.ok((await page.locator('#contact h2').innerText()).endsWith(price));
      await click('[data-action="cd:iOS"]');
@@ -132,7 +131,8 @@ async function run(){
    }
    await click('[data-action="policy:terms"]');
    const terms=await page.locator('#policy').innerText();
-   for(const [,oldPrice,price] of wsOffers){assert.ok(terms.includes(oldPrice));assert.ok(terms.includes(price));}
+   for(const [,price] of wsOffers)assert.ok(terms.includes(price));
+   assert.ok(!/\bRM(?:6|16|60)\b|promotional prices|harga promosi/i.test(terms));
    assert.ok(!terms.includes('RM100'));
    await click('[data-action="closePolicy"]');
  }
