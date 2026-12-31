@@ -25,7 +25,7 @@ async function run(){
  const origin='http://127.0.0.1:'+server.address().port;
  const browser=await (browserName==='webkit'?webkit:chromium).launch(browserName==='chromium'&&process.env.OCEAN_CHROMIUM?{executablePath:process.env.OCEAN_CHROMIUM,args:['--no-sandbox']}:{});
  try {
- const calls=[];let account={login:'/auth/google'},fail=false;
+ const calls=[];let account={login:'/auth/google'},fail=false,allowLocal=false,settleFailures=0;const settlements=[];
  const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
  const page=await context.newPage();const errors=[];page.on('pageerror',err=>errors.push(err.message));
  await page.route('**/*',async route=>{
@@ -38,6 +38,8 @@ async function run(){
      case '/api/hd/account':return json(account);
      case '/api/hd/monitor/ws':case '/api/hd/monitor/tt':return json({online:true,processing:2,today:7,total:45});
      case '/api/hd/checker':return json({username:'test',stats:{views:10,likes:1,comments:1,shares:1,saves:1,engagement:30},technical:null});
+     case '/api/hd/local-authorize':return allowLocal?json({token:'test-permit',expiresAt:Date.now()+60000}):json({},403);
+     case '/api/hd/local-settle':{const body=route.request().postDataJSON();settlements.push(body);if(settleFailures>0){settleFailures--;return json({},503)}return json({state:body.outcome,replayed:false})}
      case '/api/hd/process':return route.fulfill({status:200,contentType:'application/x-ndjson',body:fail?'{"error":true}\n':'{"percent":42}\n{"download":"/download/fixture"}\n'});
      case '/api/hd/recipient':return json({recipient:'Test recipient',whatsapp:'60000000000',qr:'/assets/logo.jpg',revision:1,referral:'fixture'});
      case '/api/ws/reviews':case '/api/tt/reviews':return json({reviews:[],average:null,total:0,more:false});
@@ -139,6 +141,19 @@ async function run(){
  await click('[data-action="startJob"]');await waitText('#jobPanel','Processing Failed');
  assert.ok(calls.some(r=>r[0]==='/api/hd/local-authorize'));
  assert.equal(calls.filter(r=>r[0]==='/api/hd/process').length,prior,'no upload fallback');
+ // Simulated successful validated worker output: server acknowledgement is
+ // required before exposing the Blob download (no actual media upload).
+ allowLocal=true;settleFailures=3;
+ await page.addInitScript(()=>{const NativeWorker=window.Worker;window.Worker=class extends NativeWorker{postMessage(data,...rest){if(data.type==='process'){setTimeout(()=>this.onmessage?.({data:{type:'done',output:new Blob(['validated-fixture'],{type:'video/mp4'})}}),0);return}super.postMessage(data,...rest)}}});
+ await page.reload();await click('[data-action="go:tt"]');await waitText('#usage','3/3');
+ await page.locator('#videoFile').setInputFiles(sample);await page.locator('[data-action="startJob"]:enabled').waitFor();
+ const authBefore=calls.filter(r=>r[0]==='/api/hd/local-authorize').length;
+ await click('[data-action="startJob"]');await waitText('#jobPanel','Usage confirmation pending');
+ assert.equal(await page.locator('#jobOutput a').count(),0);
+ await click('[data-action="retryJob"]');await page.locator('#jobOutput a[href^="blob:"]').waitFor();
+ assert.equal(settlements.length,4);assert.ok(settlements.every(x=>x.outcome==='success'&&x.token==='test-permit'&&x.id===settlements[0].id));
+ assert.equal(calls.filter(r=>r[0]==='/api/hd/local-authorize').length,authBefore+1);
+ assert.equal(calls.filter(r=>r[0]==='/api/hd/process').length,prior);
  assert.deepEqual(errors,[]);
  console.log(browserName+': passed responsive layout, reduced motion, navigation, live API wiring, packages, tutorial, metadata, processing success/retry/download, guide, checkout and checker smoke tests');
  }finally{await browser.close();server.close()}
