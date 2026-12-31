@@ -121,8 +121,9 @@ def normalize_added(t, movie_clock):
     t=replace(t,b'tkhd',track_duration(get(t,b'tkhd'),movie_duration))
     return t,movie_duration
 
-def rebuild(base, output, source):
+def rebuild(base, output, source, direct):
     raw=base.read_bytes(); ft=get(raw,b'ftyp'); moov=get(raw,b'moov'); children=list(boxes(moov)); tracks=[v for t,v in children if t==b'trak']
+    if direct: tracks.append(tracks[1])
     if len(tracks)!=3: raise ValueError('Expected video and two audio tracks')
     chunks=[track_info(t,raw) for t in tracks]
     original, sizes, timing=source_audio(source)
@@ -133,6 +134,9 @@ def rebuild(base, output, source):
     hidden=[(hidden_anchors[min(i,len(hidden_anchors)-1)],3,i,[sample]) for i,sample in enumerate(original)]
     chunks[1]=[original]
     chunks[2]=[[s] for c in chunks[2] for s in c]
+    if direct:
+        # 48 kHz LC stereo reference: share original packets plus 17 AAC silence units.
+        chunks[2]=[[ (hidden_anchors[min(i,len(hidden_anchors)-1)],x[1]) ] for i,x in enumerate(original)]+[[(len(raw)+j,bytes.fromhex('211004608c1c'))] for j in range(17)]
     order=sorted([(c[0][0],i,j,c) for i in (0,2) for j,c in enumerate(chunks[i])]+hidden)
     offsets=[[0]*len(c) for c in chunks]; payload=bytearray(); hidden_bytes=0
     for _,i,j,c in order:
@@ -148,7 +152,26 @@ def rebuild(base, output, source):
     md=get(tracks[1],b'mdia')
     tracks[1]=replace(tracks[1],b'mdia',replace(md,b'mdhd',clock_duration(get(md,b'mdhd'),sum(n*d for n,d in nums(timing[8:],'II')))))
     header=get(moov,b'mvhd')
-    tracks[2],movie_duration=normalize_added(tracks[2],movie_timescale(header))
+    if direct:
+        rows=nums(timing[8:],'II')
+        total=sum(n*d for n,d in rows)+17*1024
+        if rows[-1][1]==1024: rows[-1]=(rows[-1][0]+17,1024)
+        else: rows.append((17,1024))
+        lengths=[len(x[0][1]) for x in chunks[2]]
+        t=tracks[1]
+        st=replace(table_of(t),b'stts',full(rows,'II'))
+        st=replace(st,b'stsz',U(0)+U(0)+U(len(lengths))+b''.join(map(U,lengths)))
+        # Source grouping metadata may not cover the added samples.
+        st=pack((k,d) for k,d in boxes(st) if k not in (b'sbgp',b'sgpd'))
+        t=with_table(t,st)
+        md=get(t,b'mdia')
+        t=replace(t,b'mdia',replace(md,b'mdhd',clock_duration(get(md,b'mdhd'),total)))
+        movie_duration=round(Fraction(total*movie_timescale(header),48000))
+        edit=box(b'elst',U(0)+U(1)+U(movie_duration)+U(0)+U(65536))
+        t=replace(t,b'edts',edit) if b'edts' in dict(boxes(t)) else t+box(b'edts',edit)
+        tracks[2]=replace(t,b'tkhd',track_duration(get(t,b'tkhd'),movie_duration))
+    else:
+        tracks[2],movie_duration=normalize_added(tracks[2],movie_timescale(header))
     split=len(chunks[2])-7
     def make(delta):
         off=[[o+delta for o in track] for track in offsets]
@@ -157,7 +180,7 @@ def rebuild(base, output, source):
         return pack([(b'mvhd',h)]+[(b'trak',t) for t in result]+[(k,d) for k,d in children if k not in (b'mvhd',b'trak')])
     free=box(b'free',b''); prefix=box(b'ftyp',ft); m=make(0); m=make(len(prefix)+len(m)+8+len(free)+8)
     output.write_bytes(prefix+box(b'moov',m)+free+box(b'mdat',payload))
-    return {'videoChunks':len(chunks[0]),'originalAudioChunks':1,'originalAudioSamples':len(original),'hiddenAudioBytes':hidden_bytes,'sharedAudioChunks':len(chunks[2]),'descriptionSwitchSample':split,'silenceTailSamples':18}
+    return {'videoChunks':len(chunks[0]),'originalAudioChunks':1,'originalAudioSamples':len(original),'hiddenAudioBytes':hidden_bytes,'sharedAudioChunks':len(chunks[2]),'descriptionSwitchSample':split,'silenceTailSamples':17 if direct else 18}
 
 def evidence(file, stream, packet_count, chunks):
     meta=probe(file,'-show_format')['format']
@@ -193,8 +216,12 @@ def process(source,output):
     try:
         with tempfile.TemporaryDirectory() as tmp:
             base=Path(tmp)/'base.mp4'
-            run('ffmpeg','-v','error','-i',str(source),'-filter_complex','[0:a:0]aresample=48000,apad=pad_len=18432[a]','-map','0:v:0','-map','0:a:0','-map','[a]','-c:v','copy','-c:a:0','copy','-c:a:1','aac','-b:a:1',str(target_bitrate),'-ar:a:1','48000','-video_track_timescale',str(clock),'-tag:v',before['codec_tag_string'],'-strict','unofficial','-movflags','+faststart',str(base))
-            report=rebuild(base,output,source)
+            direct=aud[0].get('sample_rate')=='48000' and aud[0].get('profile')=='LC' and aud[0].get('channel_layout')=='stereo'
+            if direct:
+                run('ffmpeg','-v','error','-i',str(source),'-map','0:v:0','-map','0:a:0','-c','copy','-video_track_timescale',str(clock),'-strict','unofficial','-movflags','+faststart',str(base))
+            else:
+                run('ffmpeg','-v','error','-i',str(source),'-filter_complex','[0:a:0]aresample=48000,apad=pad_len=18432[a]','-map','0:v:0','-map','0:a:0','-map','[a]','-c:v','copy','-c:a:0','copy','-c:a:1','aac','-b:a:1',str(target_bitrate),'-ar:a:1','48000','-video_track_timescale',str(clock),'-tag:v',before['codec_tag_string'],'-strict','unofficial','-movflags','+faststart',str(base))
+            report=rebuild(base,output,source,direct)
         after, result=video(output)
         if packets!=result or before.get('extradata_hash')!=after.get('extradata_hash'): raise ValueError('Video packet/timing/configuration mismatch')
         if before.get('side_data_list',[])!=after.get('side_data_list',[]) or any(before.get(k)!=after.get(k) for k in ('color_space','color_transfer','color_primaries','color_range')): raise ValueError('HDR/Dolby Vision signaling mismatch')
@@ -202,8 +229,14 @@ def process(source,output):
         if len(s)!=4 or [a.get('sample_rate') for a in s[2:]]!=['48000','48000']: raise ValueError('Audio layout mismatch')
         a=probe(output,'-select_streams','a:1','-show_packets','-show_data_hash','sha256','-show_entries','packet=pos,size,data_hash,pts,dts,duration')['packets']; b=probe(output,'-select_streams','a:2','-show_packets','-show_data_hash','sha256','-show_entries','packet=pos,size,data_hash,pts,dts,duration')['packets']
         if [{k:v for k,v in x.items() if k!='side_data_list'} for x in a]!=[{k:v for k,v in x.items() if k!='side_data_list'} for x in b]: raise ValueError('Shared audio references mismatch')
+        if direct:
+            raw=output.read_bytes()
+            shared=[v for k,v in boxes(get(raw,b'moov')) if k==b'trak'][3]
+            actual=[x for chunk in track_info(shared,raw) for _,x in chunk]
+            expected=[x for _,x in source_audio(source)[0]]
+            if actual!=expected+[bytes.fromhex('211004608c1c')]*17: raise ValueError('Shared AAC mismatch')
         run('ffmpeg','-v','error','-xerror','-i',str(output),'-map','0:v:0','-map','0:a','-f','null','-')
-        return {'status':'PASS','playback':{'status':'DECODED','decoder':'FFmpeg'},'structuralValidation':'PASS','original':evidence(source,before,len(packets),source_chunks(source)),'output':evidence(output,after,len(result),report['videoChunks']),'formulaVersion':2,'audioTargetBitrate':target_bitrate,'videoPackets':len(result),'videoPreserved':True,'sharedAudio':True,'audioTracks':3,'limitations':['Reference PCE sample description is experimental; decoder acceptance is not playback guarantee','All source AAC samples retained; no unconditional synthetic extra packet','Adaptive clock and bitrate are heuristics, not a recovered universal reference formula','TikTok upload untested'],**report}
+        return {'status':'PASS','playback':{'status':'DECODED','decoder':'FFmpeg'},'structuralValidation':'PASS','original':evidence(source,before,len(packets),source_chunks(source)),'output':evidence(output,after,len(result),report['videoChunks']),'formulaVersion':3.1 if direct else 2,'audioTargetBitrate':None if direct else target_bitrate,'videoPackets':len(result),'videoPreserved':True,'sharedAudio':True,'audioTracks':3,'limitations':['Reference PCE sample description is experimental; decoder acceptance is not playback guarantee','All source AAC samples retained; no unconditional synthetic extra packet','Adaptive clock and bitrate are heuristics, not a recovered universal reference formula','TikTok upload untested'],**report}
     except Exception:
         output.unlink(missing_ok=True); raise
 

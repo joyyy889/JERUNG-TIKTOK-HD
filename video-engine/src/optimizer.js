@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { access, mkdir, mkdtemp, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { patchKilatFrame, variants, measureKilatFrame } from './kilatframe.js';
+import { patchV6, patchKilatFrame, variants, measureKilatFrame } from './kilatframe.js';
 import { buildHdrEncoding, validateHdrOutput } from './hdr.js';
 import { buildResizeEncoding, resizeDimensions, validateResizeOutput } from './resize.js';
 
@@ -476,14 +476,33 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
         output: outputPath, outputBytes, properties, patch, integrity };
     }
 
+    let fallbackReason;
+    if (automatic && method === 'jerung' && kilatframe === 'V4') {
+      const candidate = path.join(tempDir, 'v6.mp4');
+      try {
+        const patch = await patchV6(inputPath,candidate,audioStreams(before));
+        await run(FFMPEG,['-v','error','-xerror','-i',candidate,'-map','0:a:0','-f','null','-']);
+        const final = await probe(candidate);
+        const integrity = await verifyFinalV4(inputPath,inputPath,candidate,before,before,final,{native:true});
+        const properties = validatePreservedProperties(before,final);
+        const outputBytes = (await stat(candidate)).size;
+        await rename(candidate,outputPath);
+        return {success:true,method,mode:'hq-hevc-native-copy',sourceVideoCodec:'hevc',outputVideoCodec:'hevc',
+          output:outputPath,inputBytes:inputStat.size,outputBytes,properties,patch,integrity};
+      } catch (error) {
+        fallbackReason = 'V6 rejected: ' + error.message.slice(0,300);
+        kilatframe = 'V0';
+      }
+    }
     if (method === 'jerung' && kilatframe === 'V0') {
       const worker = fileURLToPath(new URL('./vague_nova.py', import.meta.url));
       const { stdout } = await run(process.env.PYTHON_PATH || 'python3', [worker, inputPath, tempPath]);
       const patch = JSON.parse(stdout);
-      if (patch.formulaVersion !== 2 || patch.status !== 'PASS' ||
+      const direct = patch.formulaVersion === 3.1;
+      if ((!direct && patch.formulaVersion !== 2) || patch.status !== 'PASS' ||
           patch.playback?.status !== 'DECODED' || !patch.videoPreserved ||
-          !patch.sharedAudio || patch.audioTracks !== 3 || patch.silenceTailSamples !== 18) {
-        throw new Error('Vague Nova V2 validation failed');
+          !patch.sharedAudio || patch.audioTracks !== 3 || patch.silenceTailSamples !== (direct ? 17 : 18)) {
+        throw new Error('Nova validation failed');
       }
       const final = await probe(tempPath);
       const source = primaryVideo(before);
@@ -497,7 +516,7 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
       const outputBytes = (await stat(tempPath)).size;
       await rename(tempPath, outputPath);
       return {
-        success: true, mode: 'vague-nova-v2', method: 'jerung',
+        success: true, mode: direct ? 'vague-nova-v3.1' : 'vague-nova-v2', fallbackReason, method: 'jerung',
         output: outputPath, inputBytes: inputStat.size, outputBytes,
         sourceVideoCodec: source.codec_name, outputVideoCodec: target.codec_name,
         properties: { width: target.width, height: target.height, fps, duration: duration(final) },

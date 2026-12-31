@@ -28,16 +28,18 @@ test('Jerung auto routes AVC and HEVC, respects explicit V0 and preserves 44.1 k
       const result = await optimizeVideo(source, output, { kilatframe });
       assert.equal(result.method, 'jerung');
       assert.equal(result.integrity.localDecodePassed, true);
-      if (native) {
+      if (native && result.fallbackReason) assert.match(result.fallbackReason,/V6 rejected: .*ffmpeg.*LFE/s);
+      if (native && !result.fallbackReason) {
+        assert.equal(result.patch.variant,'V6');
         assert.equal(result.mode, 'hq-hevc-native-copy');
         assert.equal(result.patch.nativeHevcRemux, true);
         assert.equal(result.integrity.audioTimingMatch, true);
         assert.equal(result.outputVideoCodec, codec);
         continue;
       }
-      assert.equal(result.mode, 'vague-nova-v2');
-      assert.equal(result.patch.formulaVersion, 2);
-      assert.equal(result.patch.silenceTailSamples, 18);
+      assert.equal(result.mode, rate===48000?'vague-nova-v3.1':'vague-nova-v2');
+      assert.equal(result.patch.formulaVersion, rate===48000?3.1:2);
+      assert.equal(result.patch.silenceTailSamples, rate===48000?17:18);
       assert.equal(result.patch.sharedAudio, true);
       const info = await probe(output);
       assert.equal(info.streams.find(s => s.codec_type === 'video').codec_name, codec);
