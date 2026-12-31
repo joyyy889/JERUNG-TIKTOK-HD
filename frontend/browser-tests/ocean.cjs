@@ -12,15 +12,27 @@ const root=resolve(__dirname,'../dist');
 const sample=resolve(root,'assets/before.mp4');
 const media={'html':'text/html','js':'text/javascript','mjs':'text/javascript','css':'text/css','jpg':'image/jpeg','mp4':'video/mp4','mp3':'audio/mpeg'};
 const browserName=process.env.OCEAN_BROWSER||'chromium';
-let sseEnabled=false,sseFixture=null;
+let sseEnabled=false,sseFixture=null,wsMonitorFixture=null;
+const calls=[];
 const sseClients=new Set();
 const sseFrame=data=>'event: snapshot\ndata: '+JSON.stringify(data)+'\n\n';
 const server=createServer(async(req,res)=>{
   const path=new URL(req.url,'http://localhost').pathname;
-  if(path==='/api/hd/monitor/ws/events'&&sseEnabled){
+  // Use actual same-origin HTTP for both WS monitor transports. Intercepted
+  // synthetic replies racing a document navigation can surface spurious
+  // WebKit access-control exceptions. Keep the real disconnect/fallback test
+  // and count requests at the server, without Playwright interception.
+  if(path==='/api/hd/monitor/ws/events'){
+    calls.push([path,req.method,'']);
+    if(!sseEnabled){res.writeHead(503);res.end();return}
     res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store','X-Accel-Buffering':'no'});
     sseClients.add(res);res.on('close',()=>sseClients.delete(res));
     res.write(sseFrame(sseFixture));return;
+  }
+  if(path==='/api/hd/monitor/ws'){
+    calls.push([path,req.method,'']);
+    const data=wsMonitorFixture??{online:false,bots:{trial:'online',lifetime:'offline'},processing:2,today:7,total:45,todayComplete:false};
+    res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));return;
   }
   try {
     const file=resolve(root,'.'+(path==='/'?'/index.html':path));
@@ -35,19 +47,17 @@ async function run(){
  const origin='http://127.0.0.1:'+server.address().port;
  const browser=await (browserName==='webkit'?webkit:chromium).launch(browserName==='chromium'&&process.env.OCEAN_CHROMIUM?{executablePath:process.env.OCEAN_CHROMIUM,args:['--no-sandbox']}:{});
  try {
- const calls=[];const reviewToken='A'.repeat(43)+'.'+'b'.repeat(64);let reviewOpened=0,reviewSubmitted=0;let wsRatingFixture=null;let wsMonitorFixture=null;let account={login:'/auth/google'},fail=false,allowLocal=false,settleFailures=0;const settlements=[];
+ const reviewToken='A'.repeat(43)+'.'+'b'.repeat(64);let reviewOpened=0,reviewSubmitted=0;let wsRatingFixture=null;let account={login:'/auth/google'},fail=false,allowLocal=false,settleFailures=0;const settlements=[];
  const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
  const page=await context.newPage();const errors=[];page.on('pageerror',err=>{errors.push(err.message);console.error('Browser pageerror at '+page.url()+': '+err.message);});
- await page.route('**/*',async route=>{
+ await page.route(url=>url.origin!==origin||!['/api/hd/monitor/ws','/api/hd/monitor/ws/events'].includes(url.pathname),async route=>{
    const url=new URL(route.request().url());
    if(url.origin!==origin){return route.abort();}
    if(!url.pathname.startsWith('/api/'))return route.continue();
    calls.push([url.pathname,route.request().method(),url.search]);
-   if(url.pathname==='/api/hd/monitor/ws/events'&&sseEnabled)return route.continue();
    const json=(obj,status=200)=>route.fulfill({json:obj,status});
    switch(url.pathname){
      case '/api/hd/account':return json(account);
-     case '/api/hd/monitor/ws':return json(wsMonitorFixture??{online:false,bots:{trial:'online',lifetime:'offline'},processing:2,today:7,total:45,todayComplete:false});
      case '/api/hd/monitor/tt':return json({online:true,processing:2,today:7,total:45});
      case '/api/hd/checker':return json({username:'test',stats:{views:10,likes:1,comments:1,shares:1,saves:1,engagement:30},technical:null});
      case '/api/hd/local-authorize':return allowLocal?json({token:'test-permit',expiresAt:Date.now()+60000}):json({},403);
