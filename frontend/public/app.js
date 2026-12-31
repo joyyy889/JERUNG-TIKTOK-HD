@@ -92,9 +92,9 @@ function tiktokCards() {
   </div>`;
 }
 const wsPackages = {
-  Weekly: {label: ['Weekly', 'Mingguan'], price: 'RM6', regularPrice: 'RM10', duration: ['7 days', '7 hari'], max: 100},
-  Monthly: {label: ['Monthly', 'Bulanan'], price: 'RM16', regularPrice: 'RM25', duration: ['30 days', '30 hari'], max: 150},
-  Lifetime: {label: ['Lifetime', 'Seumur Hidup'], price: 'RM60', regularPrice: 'RM80', duration: ['Lifetime', 'Seumur hidup'], max: 200},
+  Weekly: {label: ['Weekly', 'Mingguan'], price: 'RM10', duration: ['7 days', '7 hari'], max: 100},
+  Monthly: {label: ['Monthly', 'Bulanan'], price: 'RM25', duration: ['30 days', '30 hari'], max: 150},
+  Lifetime: {label: ['Lifetime', 'Seumur Hidup'], price: 'RM80', duration: ['Lifetime', 'Seumur hidup'], max: 200},
   Trial: {label: ['Free Trial', 'Percubaan Percuma'], price: ['FREE', 'PERCUMA'], duration: ['3 free uses', '3 kali penggunaan percuma'], max: 100}
 };
 
@@ -187,14 +187,13 @@ function wsPlans() {
     return points(list.map(item => item[0]), list.map(item => item[1]));
   };
   const paid = ['Weekly', 'Monthly', 'Lifetime'].map(key => {
-    const {label, duration, regularPrice} = wsPackages[key];
+    const {label, duration} = wsPackages[key];
     const lifetime = key === 'Lifetime';
     return `<article class="membership-card ws-plan-card${lifetime ? ' ws-lifetime neon-plan neon-gold' : key==='Weekly'?' neon-plan neon-mint':' neon-plan neon-cyan'}" data-ws-plan="${key}">
       <h3>${tr(...label)}</h3>
       ${lifetime ? `<span class="ws-best-value">${tr('BEST VALUE', 'PALING BERBALOI')}</span>` : ''}
       <p class="ws-plan-description">${tr(...descriptions[key])}</p>
-      <div class="ws-plan-price"><s>${regularPrice}</s><div class="price">${wsPrice(key)}</div>
-      <small class="promo">LIMITED TIME OFFER</small>
+      <div class="ws-plan-price"><div class="price">${wsPrice(key)}</div>
       <div class="ws-plan-duration">${tr(...duration)}</div></div>
       ${features(key)}
       ${btn(tr('Choose', 'Pilih') + ' ' + tr(...label), 'contact:' + key, 'primary wide')}
