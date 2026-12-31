@@ -8,7 +8,7 @@ import {rateLimit} from 'express-rate-limit';
 import {OAuth2Client} from 'google-auth-library';
 import mysql from 'mysql2/promise';
 import {mountHD} from './routes.mjs';
-import {createLocalSessionAdapter} from './local-sessions.mjs';
+import {prepareLocalHost} from './local-host.mjs';
 import {createWsMonitor} from './ws-monitor.mjs';
 import {createWsMonitorStream} from './ws-monitor-sse.mjs';
 import {mountSmartReviews,readySecret} from './smart-review.mjs';
@@ -74,6 +74,23 @@ app.get('/api/hd/monitor/ws',(req,res)=>{
   if(!data)return res.sendStatus(503);
   res.json(data);
 });
+
+// Off by default; local monitor routes precede session middleware, just like
+// WS. Public viewers share one bounded snapshot instead of querying MySQL.
+const localHost=await prepareLocalHost({env:process.env,pool,oauthReady});
+if(localHost){
+  const localPublic=(req,res,next)=>{
+    if(req.get('host')!==origin.host||!req.secure)return res.sendStatus(403);
+    next();
+  };
+  app.get('/api/hd/monitor/tt',localPublic,(_req,res)=>{
+    res.set('Cache-Control','private, no-store');
+    const data=localHost.monitor.read();
+    if(!data)return res.sendStatus(503);
+    res.json(data);
+  });
+  app.get('/api/hd/monitor/tt/events',localPublic,(req,res)=>localHost.stream.open(req,res));
+}
 
 function identity(req) {
   const user = req.session?.user;
@@ -192,22 +209,14 @@ function receiveMonitor(version){
 app.post('/api/ws/monitor/snapshot', limit(60, 60*1000), express.raw({type:'application/json',limit:'1kb'}), receiveMonitor(1));
 app.post('/api/ws/monitor/snapshot/v2', limit(600, 60*1000), express.raw({type:'application/json',limit:'1kb'}), receiveMonitor(2));
 
-// Deployment remains off by default. Shash supplies a trusted local module
-// implementing the EXISTING subscription ledger, never a fabricated one.
-let localOptions={};
-if(process.env.HD_LOCAL_PROCESSING==='1'){
- if(!oauthReady||!process.env.HD_LOCAL_LEDGER_MODULE||!process.env.HD_LOCAL_SESSION_SECRET)throw Error('Local processing requires Google auth, ledger module and session secret');
- const ledger=await import(process.env.HD_LOCAL_LEDGER_MODULE);
- if(typeof ledger.usage!=='function'||typeof ledger.loadEntitlement!=='function'||typeof ledger.recordSuccess!=='function')throw Error('Incomplete authoritative local ledger adapter');
- await pool.query('SELECT 1 FROM hd_local_locks LIMIT 1');await pool.query('SELECT 1 FROM hd_local_jobs LIMIT 1');
- const local=createLocalSessionAdapter({pool,loadEntitlement:ledger.loadEntitlement,recordSuccess:ledger.recordSuccess,secret:process.env.HD_LOCAL_SESSION_SECRET,leaseMs:process.env.HD_LOCAL_LEASE_MS?Number(process.env.HD_LOCAL_LEASE_MS):undefined});
- localOptions={usage:id=>ledger.usage(pool,id),authorizeLocal:local.authorize,settleLocal:local.settle};
- app.use('/api/hd/local-authorize',limit(20,60*1000));
- app.use('/api/hd/local-settle',limit(40,60*1000));
+const localOptions=localHost?.options??{};
+if(localHost){
+  app.use('/api/hd/local-authorize',limit(20,60*1000));
+  app.use('/api/hd/local-settle',limit(40,60*1000));
 }
 mountHD(app,{pool,publicOrigin:origin.origin,authenticate:identity,...localOptions,
   defaultReferral:process.env.DEFAULT_PAYMENT_REFERRAL,googleLogin:oauthReady ? '/auth/google' : null,
-  monitor:service => service === 'ws' ? wsMonitor.read() : null});
+  monitor:service => service === 'ws' ? wsMonitor.read() : localHost?.monitor.read()??null});
 // Optional bridge: check the migration without blocking the rest of the site.
 if (readySecret(process.env.REVIEW_BRIDGE_SECRET)) {
   try {
