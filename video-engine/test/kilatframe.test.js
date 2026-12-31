@@ -52,7 +52,7 @@ test('KilatFrame preserves validated offsets and emits a decodable four-sample A
 });
 
 
-test('HQ1 V4 preserves H.264 frame count and native HEVC configuration through the final patch', {skip:!canTest}, async()=>{
+test('Nova V3.1 preserves H.264 frame count and native HEVC configuration through the final patch', {skip:!canTest}, async()=>{
   const dir=await mkdtemp(path.join(tmpdir(),'jerung-v4-stability-'));
   try{
     for(const codec of ['libx264','libx265']){
@@ -62,19 +62,19 @@ test('HQ1 V4 preserves H.264 frame count and native HEVC configuration through t
         '-c:v',codec,...(codec==='libx265'?['-x265-params','pools=1:frame-threads=1']:[]),
         '-c:a','aac','-ac','2','-movflags','+faststart',input]);
       const a=await probe(input);
-      const result=await optimizeVideo(input,output,{kilatframe:'V4'});
+      const result=await optimizeVideo(input,output);
       const b=await probe(output);
       assert.equal(a.streams.find(s=>s.codec_type==='video').nb_frames,b.streams.find(s=>s.codec_type==='video').nb_frames);
       assert.equal(result.integrity.localDecodePassed,true);
-      assert.equal(result.integrity.audioTimingMatch,true);
-      assert.equal(result.patch.secondaryMdatSize,68);
-      assert.equal(result.patch.nativeHevcRemux,codec==='libx265');
-      assert.equal((await inspectKilatFrame(output)).hiddenMoov.kind,'relative');
+      assert.equal(result.patch.originalAudioPreserved,true);
+      assert.equal(result.patch.formulaVersion,3.1);
+      assert.equal(result.patch.silenceTailSamples,17);
+      assert.equal(result.integrity.videoConfigMatch,true);
     }
   }finally{await rm(dir,{recursive:true,force:true});}
 });
 
-test('HDR and Upscale publish validated V4 outputs after one transform encode', { skip: !canTest }, async () => {
+test('HDR and Upscale publish validated Nova V3.1 outputs after one transform encode', { skip: !canTest }, async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'jerung-transform-v4-'));
   const hdrEncoder = process.env.JERUNG_HDR_ENCODER;
   const resizeEncoder = process.env.JERUNG_RESIZE_ENCODER;
@@ -108,14 +108,16 @@ test('HDR and Upscale publish validated V4 outputs after one transform encode', 
       assert.equal(result.integrity.videoPacketHashesMatch, true);
       assert.equal(result.integrity.videoFrameCount, Number(video.nb_frames));
       assert.equal(result.integrity.localDecodePassed, true);
-      assert.equal(result.patch.audioSamplesReplaced, 4);
-      assert.equal((await inspectKilatFrame(file)).hiddenMoov.kind, 'relative');
+      assert.equal(result.patch.formulaVersion, 3.1);
+      assert.equal(result.patch.silenceTailSamples, 17);
+      assert.equal(result.patch.originalAudioPreserved, true);
+      assert.equal(streams.filter(s => s.codec_type === 'audio').length, 3);
     }
     const silent = path.join(dir, 'silent.mp4');
     await run(ffmpeg, ['-v', 'error', '-i', input, '-map', '0:v:0', '-c', 'copy', silent]);
     const previous = await readFile(resized);
     await assert.rejects(optimizeVideo(silent, resized, { method: 'resize', resolution: 'hd' }),
-      /V4 require exactly one audio track/);
+      /require exactly one original audio track/);
     assert.deepEqual(await readFile(resized), previous);
   } finally {
     if (hdrEncoder === undefined) delete process.env.JERUNG_HDR_ENCODER;

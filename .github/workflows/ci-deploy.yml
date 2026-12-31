@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, jerung-hq-engine]
   workflow_dispatch:
 
 permissions:
@@ -67,9 +67,27 @@ jobs:
           OCEAN_BROWSER: ${{ matrix.browser }}
         run: NODE_PATH="$RUNNER_TEMP/jerung-browser/node_modules" node frontend/browser-tests/ocean.cjs
 
+  video-engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install required multimedia tools
+        run: |
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y ffmpeg python3
+          ffmpeg -version
+          ffprobe -version
+          python3 --version
+      - name: Run video engine regressions
+        run: npm test --prefix video-engine
+
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [test, browser]
+    needs: [test, browser, video-engine]
     runs-on: ubuntu-latest
     environment: production
     steps:
