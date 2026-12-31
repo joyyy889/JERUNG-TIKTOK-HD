@@ -1,3 +1,4 @@
+import {sourceColor,sameColor} from './color.mjs';
 import {StereoResampler} from './resample.mjs';
 import {sampleSpool} from './spool.mjs';
 import {boxes,get,box,concat,U,u16,u32,rows,readMovie,TAIL,type Track,type Sample,type Auxiliary,type Bytes,type Writer,memoryWriter} from './nova.mjs';
@@ -109,7 +110,7 @@ export async function normalizeAAC(t:Track,signal?:AbortSignal,writer?:Writer):P
   return {samples,timing:[[samples.length,1024]],entry:aacEntry(t,description,config.bitrate)};
  }catch(e){await spool.abort();throw e}finally{if(encoder.state!=='closed')encoder.close()}
 }
-async function probeAudio(config:any,data:Bytes){
+export async function probeAudio(config:any,data:Bytes){
  let frames=0,error:unknown,decoder:AudioDecoder|undefined;
  try{if(!(await bounded(AudioDecoder.isConfigSupported(config),2000)).supported)return false;
   decoder=new AudioDecoder({output:f=>{try{if(f.sampleRate!==config.sampleRate||f.numberOfChannels!==2)throw Error('AAC probe format');frames+=f.numberOfFrames}catch(e){error=e}finally{f.close()}},error:e=>error=e});
@@ -125,10 +126,10 @@ export async function probeAudioEncode(t:Track){
   await bounded(encoder.flush(),2500);return !error&&!!first&&!!description&&await probeAudio(audioConfig(aacEntry(t,description,config.bitrate),48000),first);
  }catch{return false}finally{if(encoder&&encoder.state!=='closed')encoder.close()}
 }
-export async function probeVideoInput(t:Track){
+export async function probeVideoInput(t:Track,transform?:'direct'|'planar'){
  const {range,...config}=videoConfig(t);let decoder:VideoDecoder|undefined,error:unknown,frames=0;
  try{if(!(await bounded(VideoDecoder.isConfigSupported(config),2000)).supported)return false;const first=t.samples[0],time=sampleTimes(t)[0];if(!time.key||first.size>32*1024*1024)return false;
-  decoder=new VideoDecoder({output:f=>{frames++;f.close()},error:e=>error=e});decoder.configure(config);decoder.decode(new EncodedVideoChunk({type:'key',timestamp:time.timestamp,duration:time.duration,data:await first.blob.arrayBuffer()}));await bounded(decoder.flush(),3000);return !error&&frames===1;
+  decoder=new VideoDecoder({output:f=>{try{if(transform){const color=sourceColor(t);if(!sameColor(f.colorSpace,color))throw Error('Source color not verified');if(transform==='planar'&&(!['I420','NV12','I420P10'].includes(f.format??'')||(color.depth===10)!==(f.format==='I420P10')))throw Error('Source planar format unsupported')}frames++}catch(e){error=e}finally{f.close()}},error:e=>error=e});decoder.configure(config);decoder.decode(new EncodedVideoChunk({type:'key',timestamp:time.timestamp,duration:time.duration,data:await first.blob.arrayBuffer()}));await bounded(decoder.flush(),3000);return !error&&frames===1;
  }catch{return false}finally{if(decoder&&decoder.state!=='closed')decoder.close()}
 }
 export async function inspectCapabilities(file:Blob,selection?:{method:string;codecMode:string;target:string}){

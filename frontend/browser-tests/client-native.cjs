@@ -26,7 +26,7 @@ const probe=(f,stream)=>JSON.parse(execFileSync('ffprobe',['-v','error','-select
    const n=await import('/client-engine/nova.mjs'),c=await import('/client-engine/codecs.mjs'),t=await import('/client-engine/transform.mjs');
    const s44=await(await fetch('/sample/source44100.mp4')).blob(),s48=await(await fetch('/sample/source48000.mp4')).blob();
    const [v,a]= (await n.readMovie(s44)).tracks,cap=await c.inspectCapabilities(s48,{method:'jerung',codecMode:'original',target:'1080p'});
-   const results={cap,decoder:typeof VideoDecoder!=='undefined'&&await c.probeVideoInput(v),aac:typeof AudioEncoder!=='undefined'&&typeof AudioDecoder!=='undefined'&&await c.probeAudioEncode(a),operations:[],outputs:[]};
+   const results={cap,decoder:typeof VideoDecoder!=='undefined'&&await c.probeVideoInput(v),aac:typeof AudioEncoder!=='undefined'&&typeof AudioDecoder!=='undefined'&&await c.probeAudio(c.audioConfig(a.entry[0],a.scale),new Uint8Array(await a.samples[0].blob.arrayBuffer()))&&await c.probeAudioEncode(a),operations:[],outputs:[]};
    const encode=async blob=>{const u=new Uint8Array(await blob.arrayBuffer());let s='';for(let p=0;p<u.length;p+=32768)s+=String.fromCharCode(...u.subarray(p,p+32768));return btoa(s)};
    if(results.aac){const start=performance.now(),aux=await c.normalizeAAC(a);const out=await n.buildNova(s44,await n.memoryWriter(),{auxiliary:aux});results.outputs.push({operation:'AAC44',ms:performance.now()-start,bytes:out.size,data:await encode(out)})}
    if(cap.original){const start=performance.now(),out=await n.buildNova(s48,await n.memoryWriter());await c.validateDecode(out);results.outputs.push({operation:'Original48',ms:performance.now()-start,bytes:out.size,data:await encode(out)})}
@@ -47,7 +47,7 @@ const probe=(f,stream)=>JSON.parse(execFileSync('ffprobe',['-v','error','-select
     const stream=JSON.parse(execFileSync('ffprobe',['-v','error','-select_streams','v:0','-show_streams','-of','json',out])).streams[0];assert.equal(stream.codec_name,'hevc');
     assert.equal(Number(stream.nb_frames),Number(JSON.parse(execFileSync('ffprobe',['-v','error','-select_streams','v:0','-show_streams','-of','json',src])).streams[0].nb_frames));
     if(item.operation==='hdr'){assert.equal(stream.profile,'Main 10');assert.equal(stream.color_transfer,'smpte2084');assert.equal(stream.color_primaries,'bt2020');assert.equal(stream.color_space,'bt2020nc')}
-    else{const metric=spawnSync('ffmpeg',['-v','info','-i',src,'-i',out,'-lavfi',`[0:v]scale=${stream.width}:${stream.height}[ref];[ref][1:v]ssim`,'-f','null','-'],{encoding:'utf8'});assert.equal(metric.status,0);const match=metric.stderr.match(/All:([0-9.]+)/);assert.ok(match,'SSIM missing');item.ssim=Number(match[1]);}
+    else{const metric=spawnSync('ffmpeg',['-v','info','-i',src,'-i',out,'-lavfi',`[0:v]scale=${stream.width}:${stream.height}:flags=bilinear,setsar=1,setpts=PTS-STARTPTS[ref];[1:v]setsar=1,setpts=PTS-STARTPTS[dist];[ref][dist]ssim`,'-f','null','-'],{encoding:'utf8'});assert.equal(metric.status,0);const match=metric.stderr.match(/All:([0-9.]+)/);assert.ok(match,'SSIM missing');item.ssim=Number(match[1]);console.log(JSON.stringify({browser:name,operation:item.operation,ssim:item.ssim,metrics:metric.stderr.split('SSIM').at(-1).trim()}));assert.ok(item.ssim>=.90,'Synthetic SDR quality regression: '+item.operation+' SSIM '+item.ssim);}
    }
   }
   console.log(JSON.stringify({browser:name, ...result,note:'Unsupported native codec paths were not validated; not physical phone or TikTok testing'}));

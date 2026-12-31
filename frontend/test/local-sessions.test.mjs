@@ -7,7 +7,7 @@ import express from 'express';
 import {mountHD} from '../server/routes.mjs';
 import {createLocalSessionAdapter} from '../server/local-sessions.mjs';
 import {once} from 'node:events';
-const connection=process.env.HD_TEST_SOCKET?{socketPath:process.env.HD_TEST_SOCKET,user:'root'}:process.env.HD_TEST_HOST?{host:process.env.HD_TEST_HOST,port:Number(process.env.HD_TEST_PORT||3306),user:process.env.HD_TEST_USER||'root',password:process.env.HD_TEST_PASSWORD||''}:null;
+const connection=process.env.HD_TEST_SOCKET?{socketPath:process.env.HD_TEST_SOCKET,user:'root'}:process.env.HD_TEST_HOST?{host:process.env.HD_TEST_HOST,port:Number(process.env.HD_TEST_PORT||3306),user:process.env.HD_TEST_USER||'root',password:process.env.HD_TEST_PASSWORD||'',allowPublicKeyRetrieval:process.env.HD_TEST_ALLOW_PUBLIC_KEY!=='false'}:null;
 const job=(userId='u')=>({userId,id:randomUUID(),size:100,method:'jerung',target:'1080p',codecMode:'original',format:'mp4'});
 test('MySQL authoritative local lease: concurrent reservation, failure/refund, replay, expiry and auth',{skip:!connection},async t=>{
  const db='hd_local_'+randomUUID().replaceAll('-',''),admin=await mysql.createConnection(connection);await admin.query('CREATE DATABASE '+db);const pool=mysql.createPool({...connection,database:db,multipleStatements:true});

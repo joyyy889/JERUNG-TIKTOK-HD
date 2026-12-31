@@ -1,7 +1,7 @@
 // Local processing is opt-in from the authenticated host account. No uploads,
 // no silent server fallback, and no cloud GPU requests from this route.
 const localCapsCache=new WeakMap();
-let activeLocalOutput=null;
+let activeLocalOutput=null,pendingLocalSettlement=null,localFinalizing=false;
 const localEnabled=()=>!auditMode&&customer?.localProcessing===true;
 const localCaps=()=>file&&localCapsCache.get(file)?.caps;
 function localAvailable(){
@@ -49,19 +49,24 @@ function startLocalJob(){
     if(r.status<500)return false;
    }catch{}
    if(attempt<2)await new Promise(r=>setTimeout(r,250*(attempt+1)));
-  }return false;
+  }return null;
  }
  const release=()=>{if(permit&&!settling)void settle('cancelled')};
  const cleanup=()=>{worker?.terminate();removeLocalFiles(id);window.removeEventListener('pagehide',release)};
- const job={abort(){cancelled=true;cleanup();release()}};
+ const job={abort(){cancelled=true;pendingLocalSettlement=null;localFinalizing=false;cleanup();release()}};
  jobRequest=job;jobStage='process';jobProgress=null;revealed=true;jobView();
  window.addEventListener('pagehide',release,{once:true});
  async function finish(output){
-  if(jobRequest!==job||cancelled||settling)return;settling=true;
-  // Reservation is settled only after worker validation; output stays
-  // inaccessible through the official UI until accounting is confirmed.
+  if(jobRequest!==job||cancelled||settling)return;settling=true;localFinalizing=!!output;
+  pendingLocalSettlement=null;if(output){jobStage='process';jobView()}
   const committed=await settle(output?'success':'failed');
+  settling=false;localFinalizing=false;
   if(jobRequest!==job||cancelled){cleanup();return}
+  if(output&&committed===null){
+   // The request may have committed. Keep the validated output and retry
+   // the SAME terminal operation/UUID without re-encoding or new quota.
+   pendingLocalSettlement=()=>finish(output);jobStage='error';jobView();return;
+  }
   jobRequest=null;clearTimeout(jobTimer);window.removeEventListener('pagehide',release);
   if(output&&committed){downloadURL=URL.createObjectURL(output);activeLocalOutput={worker,url:downloadURL,id};jobStage='done'}else{cleanup();jobStage='error'}
   jobView();connectHD()

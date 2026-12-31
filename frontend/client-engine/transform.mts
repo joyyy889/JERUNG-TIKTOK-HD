@@ -1,5 +1,5 @@
 import {boxes,box,concat,readMovie,muxTransform,type Track,type Sample,type Writer,type Bytes} from './nova.mjs';
-import {decodeVideo,videoConfig,sampleTimes,backpressure,bounded} from './codecs.mjs';
+import {decodeVideo,videoConfig,sampleTimes,backpressure,bounded,probeVideoInput} from './codecs.mjs';
 import {sourceColor,PQ,colorBox,convertFrame,makeFrame,sameColor,type Color} from './color.mjs';
 import {sampleSpool} from './spool.mjs';
 import {inspectPacket,inspectHVCC,staticSEI,compareStatic,type StaticHDR} from './hevc-metadata.mjs';
@@ -27,12 +27,17 @@ export function transformPlan(t:Track,operation:Operation,target?:string){
 function verifyDescription(d:Bytes,depth:number){if(d.length<23||d[0]!==1||(d[1]&31)!==(depth===10?2:1)||(d[17]&7)!==depth-8||(d[18]&7)!==depth-8||(d[16]&3)!==1||(d[21]&3)!==3)throw Error('Unexpected HEVC profile/bit depth/chroma/length size')}
 function configBytes(raw:any){return new Uint8Array(raw instanceof ArrayBuffer?raw:raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength))}
 function verifyColorAndSize(f:VideoFrame,c:Color,w:number,h:number){if(f.displayWidth!==w||f.displayHeight!==h||!sameColor(f.colorSpace,c))throw Error('Encoded video color or geometry mismatch');if(c.depth===10&&f.format!=='I420P10')throw Error('Decoded output is not 10-bit')}
+const sourceProbes=new WeakMap<Track,Map<string,Promise<boolean>>>();
 export async function canTransform(t:Track,operation:Operation,target?:string,actual=true){
  try{
   const {config,output,copy}=transformPlan(t,operation,target);
   if(copy)return true;
   if(typeof VideoEncoder==='undefined'||typeof VideoFrame==='undefined'||!(await bounded(VideoEncoder.isConfigSupported(config),2500)).supported)return false;
   if(!actual)return true;
+  const sourceMode=operation==='optimized'?'direct':'planar';
+  let cache=sourceProbes.get(t);if(!cache){cache=new Map();sourceProbes.set(t,cache)}
+  if(!cache.has(sourceMode))cache.set(sourceMode,probeVideoInput(t,sourceMode));
+  if(!await cache.get(sourceMode))return false;
   // Verify exact resolution, HEVC profile, decoder configuration and native
   // color path by encoding and decoding one real planar sample, not just API
   // presence. No source bytes or user video are uploaded.
@@ -76,7 +81,7 @@ export async function transformVideo(file:Blob,writer:Writer,spoolWriter:Writer,
  const sourceStatic=boxes(v.entry[0].data.subarray(78)).filter(b=>['mdcv','clli'].includes(b.type));
  if(input.transfer!==output.transfer&&(metadata.size||sourceStatic.length))throw Error('HDR source metadata cannot be carried across transfer conversion');
  if(input.transfer==='bt709'&&(metadata.size||sourceStatic.length))throw Error('Unexpected static HDR metadata in SDR source');
- if(metadata.size){const missing=new Map([...metadata].filter(([k])=>!encodedMeta.has(k))),sei=staticSEI(missing,4),key=new Set(sync);if(sei.length)samples=samples.map((s,i)=>key.has(i+1)?{...s,size:s.size+sei.length,blob:new Blob([sei,s.blob])}:s)}
+ if(metadata.size){const missing=new Map([...metadata].filter(([k])=>!encodedMeta.has(k))),sei=staticSEI(missing,4),key=new Set(sync);if(sei.length)for(let i=0;i<samples.length;i++){if(!key.has(i+1))continue;signal?.throwIfAborted();const s=samples[i],raw=new Uint8Array(await s.blob.arrayBuffer()),dv=new DataView(raw.buffer);let p=0;while(p+4<raw.length){const n=dv.getUint32(p),type=(raw[p+4]>>1)&63;if(!n||p+4+n>raw.length)throw Error('Invalid encoded NAL');if(type<=31)break;p+=4+n}if(p+4>=raw.length)throw Error('Keyframe has no VCL');samples[i]={...s,size:s.size+sei.length,blob:new Blob([s.blob.slice(0,p),sei,s.blob.slice(p)])}}}
  // Exact source clock ticks; no timestamp round-trip accumulation.
  let dts=0;const timing:number[][]=[],composition:number[][]=[];const run=(a:number[][],n:number)=>{if(a.at(-1)?.[1]===n)a.at(-1)![0]++;else a.push([1,n])};
  for(const ts of encodedTimes){const z=lookup.get(ts)!;run(timing,z.ticks);run(composition,z.pts-dts);dts+=z.ticks}

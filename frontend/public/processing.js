@@ -55,6 +55,12 @@ function jobView() {
     return;
   }
   if (jobStage==='error') {
+    if(pendingLocalSettlement){
+      panel.innerHTML=`<h2>${tr('Usage confirmation pending','Pengesahan penggunaan belum selesai')}</h2><p>${tr('Video validated. Retry confirmation without processing again.','Video sudah disahkan. Cuba pengesahan semula tanpa memproses lagi.')}</p>
+      ${btn(tr('Retry confirmation','Cuba pengesahan semula'),'retryJob','primary wide')}
+      ${btn(tr('Discard output (usage may already be recorded)','Buang output (penggunaan mungkin sudah direkod)'),'resetJob','wide')}`;
+      return;
+    }
     panel.innerHTML = `<h2>${tr('Processing Failed','Pemprosesan Gagal')}</h2>
       ${btn(tr('Try Again','Cuba Semula'),'retryJob','primary wide')}
       ${btn(tr('Choose Another Video','Pilih Video Lain'),'resetJob','wide')}`;
@@ -65,6 +71,7 @@ function jobView() {
   start.setAttribute('aria-busy','true');
   start.innerHTML = `<span class="job-spinner" role="status" aria-label="${tr('Processing','Memproses')}"></span>`;
   if (!revealed) return;
+  if(localFinalizing){panel.innerHTML=`<h2>${tr('Confirming usage','Mengesahkan penggunaan')}</h2><span class="job-spinner"></span>`;return;}
   const label = jobStage==='upload' ? tr('Uploading Video','Memuat Naik Video') : tr('Processing Video','Memproses Video');
   panel.innerHTML = `<h2>${label}</h2>
     ${jobProgress==null ? '<span class="job-spinner"></span>' : `<strong>${jobProgress}%</strong><progress max="100" value="${jobProgress}"></progress>`}
@@ -91,6 +98,7 @@ function resetJob(clear=false) {
   render();
 }
 function startJob() {
+  if(pendingLocalSettlement){void pendingLocalSettlement();return;}
   refreshTrial();
   if (!canStart() || !['idle','error'].includes(jobStage)) return;
   stopJob();

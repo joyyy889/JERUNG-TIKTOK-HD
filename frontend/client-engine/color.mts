@@ -73,8 +73,12 @@ export async function convertFrame(frame:VideoFrame,w:number,h:number,input:Colo
  if(!sameColor(frame.colorSpace,input))throw Error('Decoded source color differs from container');
  const format=frame.format,depth=input.depth,w0=frame.visibleRect?.width??0,h0=frame.visibleRect?.height??0;
  if(!['I420','NV12','I420P10'].includes(format??'')||(depth===10)!==(format==='I420P10')||w0%2||h0%2||!w0||!h0||w0*h0>3840*2160)throw Error('Unsupported native pixel format');
- const bytes=depth===10?2:1,size=frame.allocationSize();if(size>32*1024*1024)throw Error('Raw frame memory budget');
- const buffer=new ArrayBuffer(size),layout=await frame.copyTo(buffer),data=depth===10?new Uint16Array(buffer):new Uint8Array(buffer);
+ const bytes=depth===10?2:1,n=w0*h0*bytes,q=n/4;
+ const desired=format==='NV12'?[{offset:0,stride:w0*bytes},{offset:n,stride:w0*bytes}]:[{offset:0,stride:w0*bytes},{offset:n,stride:w0/2*bytes},{offset:n+q,stride:w0/2*bytes}];
+ const options={rect:frame.visibleRect!,layout:desired};
+ const size=frame.allocationSize(options);if(size!==n+2*q||size>32*1024*1024)throw Error('Raw frame memory/layout budget');
+ const buffer=new ArrayBuffer(size),layout=await frame.copyTo(buffer,options),data=depth===10?new Uint16Array(buffer):new Uint8Array(buffer);
+ if(layout.length!==desired.length||layout.some((p,i)=>p.offset!==desired[i].offset||p.stride!==desired[i].stride))throw Error('Unexpected decoded planar layout');
  const plane=(i:number,width:number,height:number,step=1,extra=0)=>({data,offset:layout[i].offset/bytes+extra,stride:layout[i].stride/bytes,width,height,step});
  const planes=[plane(0,w0,h0),plane(1,w0/2,h0/2,format==='NV12'?2:1),format==='NV12'?plane(1,w0/2,h0/2,2,1):plane(2,w0/2,h0/2)];
  const transformed=planarTransform(planes,w,h,input,output);return makeFrame(transformed,w,h,output,frame.timestamp,duration);
