@@ -519,3 +519,6 @@ label.audit-upload strong {
 .codec-mode-options label:has(input:disabled){opacity:.55;cursor:not-allowed}
 .codec-mode-panel small{display:block;margin-top:8px;line-height:1.4}
 #bitrateAdvice{color:#f5d58c}
+
+/* Silent device capability state; preserve ocean glass layout. */
+.method-choice:disabled .local-lock {font-size:.68rem;line-height:1.2;opacity:.85;white-space:normal}
