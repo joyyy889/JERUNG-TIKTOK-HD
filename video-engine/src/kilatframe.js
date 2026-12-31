@@ -395,7 +395,10 @@ function relativeShadow(base) {
   return Buffer.concat([body,Buffer.alloc(20)]);
 }
 
-async function patchReferenceV4(input, output, audioInfo, native = false) {
+export function patchV6(input,output,audioInfo) {
+  return patchReferenceV4(input,output,audioInfo,true,Buffer.from('a09800400128006400000350000038','hex'));
+}
+async function patchReferenceV4(input, output, audioInfo, native = false, tail = referenceSilence) {
   const data=await readMp4(input), base=validate(data,native);
   requireValid(base.mdats.length===1 && base.tracks.length===2,'V4 reference requires one video and one audio track, one MDAT');
   const video=base.tracks.find(t=>t.handler==='vide'), audio=base.tracks.find(t=>t.handler==='soun');
@@ -411,8 +414,8 @@ async function patchReferenceV4(input, output, audioInfo, native = false) {
   for(const track of base.tracks) requireValid(track.stbl.every(b=>allowed.has(b.type)),'unsupported sample table for repacking');
   const expected=new Map(base.tracks.map(t=>[t,sampleBytes(data,t)]));
   const tailStart=audio.sizes.length-4;
-  for(let i=tailStart;i<audio.sizes.length;i++) expected.get(audio)[i]=referenceSilence;
-  audio.sizes.fill(referenceSilence.length,tailStart);
+  for(let i=tailStart;i<audio.sizes.length;i++) expected.get(audio)[i]=tail;
+  audio.sizes.fill(tail.length,tailStart);
   const order=[video,audio];
   const schedule=order.map(track=>({track,scale:BigInt(mediaClock(only(track.mdia.children,['mdhd'])).timescale),
     starts:decodeStarts(track), limit:track===audio?tailStart:track.sizes.length, i:0}));
@@ -441,7 +444,7 @@ async function patchReferenceV4(input, output, audioInfo, native = false) {
   const moov=serialize(base.moov);
   requireValid(moov.length===relativeMoov.length,'offset rewrite changed MOOV size');
   const main=box('mdat',Buffer.concat(payloads,cursor));
-  const extra=box('mdat',Buffer.concat(Array(4).fill(referenceSilence)));
+  const extra=box('mdat',Buffer.concat(Array(4).fill(tail)));
   const result=Buffer.concat([ftyp,moov,shadow,box('free',Buffer.alloc(0)),main,extra]);
   const checked=validate(result);
   requireValid(checked.mdats.length===2 && checked.mdats[1].size===68 &&
@@ -463,9 +466,9 @@ async function patchReferenceV4(input, output, audioInfo, native = false) {
     requireValid(only(old.mdia.children,['mdhd']).body.equals(only(fresh.mdia.children,['mdhd']).body),'media duration or clock changed');
   }
   await writeFile(output,result,{flag:'wx'});
-  return {variant:'V4',moovSize:moov.length,freeSize:shadow.length,
+  return {variant:tail===referenceSilence?'V4':'V6',moovSize:moov.length,freeSize:shadow.length,
     primaryMediaBaseOffset:origin, secondaryMdatSize:extra.length,audioSamplesReplaced:4,
-    audioSilenceBytes:referenceSilence.length,shadowMode:'relative-child-boxes-plus-20-zero-bytes',
+    audioSilenceBytes:tail.length,shadowMode:'relative-child-boxes-plus-20-zero-bytes',
     interleave:'exact-rational-decode-timestamp',videoSamplesPreservedAfterCore:true,
     audioPrefixPreservedAfterCore:true, nativeHevcRemux:native, audioTimingPreserved:true, changes:['repack primary MDAT','rebuild STSC and STCO','replace last four AAC samples and update STSZ','add relative MOOV FREE','add empty FREE','add secondary MDAT'],
     caveat:'Reference reconstruction is an experiment, not proof of the original encoder configuration or TikTok bypass.'};
