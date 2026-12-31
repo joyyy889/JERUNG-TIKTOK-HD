@@ -111,3 +111,20 @@ Allow streamed octet-stream bodies up to 1,000,000,000 bytes on /api/hd/process
 only. Keep response buffering off for live progress and configure a timeout
 appropriate to the worker. With no adapter the production button remains
 disabled. The opt-in audit screen never uploads files or creates downloads.
+
+### Smart Codec Optimization adapter contract
+
+The API now passes `codecMode: 'original' | 'optimized'` to the existing
+`processVideo` adapter. Missing mode means Original; Optimized is accepted only
+for Jerung Method and only if the host explicitly marks
+`processVideo.supportsCodecOptimization = true`. Before setting that flag,
+ensure the host passes the field to HQ `optimizeVideo(input, output,
+{method:'jerung', codecMode})` (or CLI `--codec-mode`) and retains its quota,
+cancellation and private-download guarantees. HDR and resolution requests keep
+the existing transform behavior. No host worker or quota ledger exists in this
+repo; the production app intentionally remains unavailable until configured.
+
+The browser advisor reads video sample sizes from bounded local MP4 metadata,
+not total file size; its estimate is video-data savings relative to Original,
+not an exact final MP4 size. It only recommends, never changes the choice.
+The selector stays disabled for Optimized until the adapter advertises support.

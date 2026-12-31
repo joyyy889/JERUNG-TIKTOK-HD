@@ -237,6 +237,13 @@ def process(source,output, experimental_v2=False):
         if packets!=result or before.get('extradata_hash')!=after.get('extradata_hash'): raise ValueError('Video packet/timing/configuration mismatch')
         if before.get('side_data_list',[])!=after.get('side_data_list',[]) or any(before.get(k)!=after.get(k) for k in ('color_space','color_transfer','color_primaries','color_range')): raise ValueError('HDR/Dolby Vision signaling mismatch')
         s=probe(output,'-show_streams')['streams']
+        # The original audio chunk sits after the video payload. For large
+        # files the default FFprobe byte budget may not reach it, leaving
+        # AAC profile unknown. Increase the bounded probe only when needed,
+        # never skip validation or change the formula.
+        probe_bytes=min(2147483647,max(5000000,output.stat().st_size))
+        if len(s)==4 and aud[0].get('profile') and not s[1].get('profile'):
+            s=probe(output,'-probesize',str(probe_bytes),'-analyzeduration','20000000','-show_streams')['streams']
         if len(s)!=4 or [a.get('sample_rate') for a in s[2:]]!=['48000','48000']: raise ValueError('Audio layout mismatch')
         a=probe(output,'-select_streams','a:1','-show_packets','-show_data_hash','sha256','-show_entries','packet=pos,size,data_hash,pts,dts,duration')['packets']; b=probe(output,'-select_streams','a:2','-show_packets','-show_data_hash','sha256','-show_entries','packet=pos,size,data_hash,pts,dts,duration')['packets']
         if [{k:v for k,v in x.items() if k!='side_data_list'} for x in a]!=[{k:v for k,v in x.items() if k!='side_data_list'} for x in b]: raise ValueError('Shared audio references mismatch')
@@ -257,7 +264,7 @@ def process(source,output, experimental_v2=False):
         if presented_audio(source)!=presented_audio(output): raise ValueError('Original audio presentation timing changed')
         if any(before.get(k)!=after.get(k) for k in ('codec_name','codec_tag_string','profile','width','height','pix_fmt','sample_aspect_ratio','avg_frame_rate')):
             raise ValueError('Video properties mismatch')
-        run('ffmpeg','-v','error','-xerror','-i',str(output),'-map','0:v:0','-map','0:a','-f','null','-')
+        run('ffmpeg','-v','error','-xerror','-probesize',str(probe_bytes),'-i',str(output),'-map','0:v:0','-map','0:a','-f','null','-')
         return {'status':'PASS','playback':{'status':'DECODED','decoder':'FFmpeg'},'structuralValidation':'PASS','original':evidence(source,before,len(packets),source_chunks(source)),'output':evidence(output,after,len(result),report['videoChunks']),'formulaVersion':2 if experimental_v2 else 3.1,'sharedAudioNormalized':not direct,'originalAudioPreserved':True,'audioTargetBitrate':None if direct else target_bitrate,'videoPackets':len(result),'videoPreserved':True,'sharedAudio':True,'audioTracks':3,'limitations':['Reference PCE sample description is experimental; decoder acceptance is not playback guarantee','All source AAC samples retained; no unconditional synthetic extra packet','Adaptive clock and bitrate are heuristics, not a recovered universal reference formula','TikTok upload untested'],**report}
     except Exception:
         output.unlink(missing_ok=True); raise

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { patchKilatFrame, measureKilatFrame } from './kilatframe.js';
 import { buildHdrEncoding, validateHdrOutput } from './hdr.js';
+import { codecAdvice, assertOptimizable, buildCodecEncoding } from './codec-optimization.js';
 import { buildResizeEncoding, resizeDimensions, validateResizeOutput } from './resize.js';
 
 const MAX_INPUT_BYTES = Number(process.env.MAX_INPUT_BYTES || 150 * 1024 * 1024);
@@ -420,7 +421,87 @@ async function finalizeNova(input, output, before) {
     localDecodePassed: true, tiktokVerification: 'not-tested-for-this-output' } };
 }
 
-export async function optimizeVideo(input, output, { method = 'jerung', resolution, kilatframe: requestedVariant } = {}) {
+// Check hardware on a tiny synthetic clip before any source encode. Hardware
+// must be explicitly enabled on the local worker; no cloud job is dispatched.
+let nvencTest;
+async function codecEncoder() {
+  const preference = process.env.JERUNG_CODEC_ENCODER || 'libx265';
+  if (preference === 'libx265') return 'libx265';
+  if (preference !== 'hevc_nvenc') throw new Error('Invalid JERUNG_CODEC_ENCODER');
+  nvencTest ??= run(FFMPEG, ['-v','error','-f','lavfi','-i','testsrc2=size=128x128:rate=30',
+    '-frames:v','2','-c:v','hevc_nvenc','-pix_fmt','yuv420p','-f','null','-'],
+    {timeoutMs:10000}).then(()=>true,()=>false);
+  return await nvencTest ? 'hevc_nvenc' : 'libx265';
+}
+
+async function optimizeAvc(input, output, corePath, tempDir, before, inputBytes) {
+  const source = primaryVideo(before), audios = audioStreams(before), audio = audios[0];
+  assertOptimizable(source);
+  if (before.streams.length !== 2 || audios.length !== 1 || audio.codec_name !== 'aac' || audio.channels !== 2)
+    throw new Error('Optimized mode requires one AVC video and one stereo AAC track');
+  // Inspect first decoded frame for static/dynamic HDR data that may not appear
+  // in stream metadata. Reject rather than strip metadata from HDR AVC.
+  const { stdout } = await run(FFPROBE,['-v','error','-select_streams','v:0','-read_intervals','%+#8','-show_frames',
+    '-show_entries','frame=side_data_list','-of','json',input]);
+  if (JSON.parse(stdout).frames?.some(f=>f.side_data_list?.some(s=>/dovi|dolby|hdr|mastering|content light|2094/i.test(s.side_data_type))))
+    throw new Error('HDR AVC metadata detected; select Original');
+  const advice=codecAdvice({codec:'h264',width:source.width,height:source.height,
+    fps:parseRate(source.avg_frame_rate),bitrate:Number(source.bit_rate),duration:Number(source.duration)});
+  const encoder=await codecEncoder();
+  if (!/^1\/\d+$/.test(source.time_base)) throw new Error('Unsupported optimized video time base');
+  const clock=source.time_base.split('/')[1];
+  await run(FFMPEG,['-hide_banner','-v','error','-xerror','-y','-copyts','-noautorotate','-i',input,
+    '-map','0:v:0','-map','0:a:0','-map_metadata','0','-map_chapters','-1',
+    ...buildCodecEncoding(source,advice,encoder),'-enc_time_base:v',source.time_base,'-video_track_timescale',clock,
+    '-c:a','copy','-movflags','+faststart',corePath]);
+  const core=await probe(corePath), target=primaryVideo(core), targetAudio=audioStreams(core)[0];
+  if (target.codec_name !== 'hevc' || target.pix_fmt !== source.pix_fmt || target.width !== source.width || target.height !== source.height ||
+      !near(parseRate(source.avg_frame_rate),parseRate(target.avg_frame_rate),0.01))
+    throw new Error('Optimized video properties changed');
+  for (const field of ['sample_aspect_ratio','color_range','color_space','color_transfer','color_primaries']) {
+    const norm = value => !value || ['unknown','unspecified','N/A','0:1'].includes(value) ? null : value;
+    const a=norm(source[field]),b=norm(target[field]);
+    // Untagged 8-bit yuv420p uses the conventional limited range and square
+    // pixels; allow those implicit defaults to become explicit, never change
+    // a known input flag.
+    if (a!==b && !(a===null&&((field==='color_range'&&b==='tv')||(field==='sample_aspect_ratio'&&b==='1:1'))))
+      throw new Error('Optimized video changed '+field);
+  }
+  const display = v=>JSON.stringify((v.side_data_list||[]).filter(x=>/display matrix/i.test(x.side_data_type)));
+  if (display(source)!==display(target)) throw new Error('Optimized display orientation changed');
+  const [vp0,vp1,ap0,ap1]=await Promise.all([trackPackets(input,source.index),trackPackets(corePath,target.index),
+    trackPackets(input,audio.index),trackPackets(corePath,targetAudio.index)]);
+  verifyVideoTimeline(vp0,vp1,0.0000021,false);
+  const byPts = list=>[...list].sort((a,b)=>Number(a.pts_time)-Number(b.pts_time));
+  const orderedTarget=byPts(vp1);
+  if (byPts(vp0).some((p,i)=>!Number.isFinite(Number(p.duration_time)-Number(orderedTarget[i].duration_time)) || Math.abs(Number(p.duration_time)-Number(orderedTarget[i].duration_time))>0.0000021))
+    throw new Error('Optimized video frame duration changed');
+  const canonical = list=>list.map(({side_data_list,...p})=>p);
+  if (JSON.stringify(canonical(ap0))!==JSON.stringify(canonical(ap1)) ||
+      ['codec_name','sample_rate','profile','channels','channel_layout'].some(k=>audio[k]!==targetAudio[k]))
+    throw new Error('Optimized original audio changed');
+  const start=s=>Number(s.start_time||0), end=s=>start(s)+Number(s.duration);
+  for (const time of [start,end]) {
+    if (!Number.isFinite(time(targetAudio)-time(target)) ||
+        Math.abs((time(targetAudio)-time(target))-(time(audio)-time(source)))>0.0021)
+      throw new Error('Optimized A/V sync changed');
+  }
+  const publish=path.join(tempDir,'nova.mp4');
+  const {patch,integrity,final}=await finalizeNova(corePath,publish,core);
+  const bytes=(await stat(publish)).size;
+  await rename(publish,output);
+  const result=primaryVideo(final);
+  return {success:true,method:'jerung',codecMode:'optimized',mode:'vague-nova-v3.1',videoReencoded:true,
+    encoder,advice,sourceVideoCodec:'h264',outputVideoCodec:'hevc',inputBytes,outputBytes:bytes,output,
+    properties:{width:result.width,height:result.height,fps:parseRate(result.avg_frame_rate),duration:duration(final)},
+    patch,integrity:{...integrity,videoPacketHashesMatch:false,encodedCorePacketHashesMatch:true,
+      videoConfigMatch:false,encodedCoreConfigMatch:true,originalAudioPacketsMatch:true,sourceVideoTimelineMatch:true,sourceAVSyncMatch:true}};
+}
+
+export async function optimizeVideo(input, output, { method = 'jerung', resolution, codecMode = 'original', kilatframe: requestedVariant } = {}) {
+  if (!['original','optimized'].includes(codecMode) || (method !== 'jerung' && codecMode !== 'original')) {
+    throw new Error('Invalid codec mode for processing method');
+  }
   if (!['jerung', 'hdr', 'resize'].includes(method)) throw new Error(`Unknown processing method: ${method}`);
   // V0 is a legacy alias for Nova; other experimental variants cannot be routed.
   if (requestedVariant !== undefined && requestedVariant !== 'V0') {
@@ -502,12 +583,16 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
       return { success: true, method, mode, encoder, bitrate, settings, audioMode: copyAudio ? 'copy' : 'aac-lc',
         output: outputPath, outputBytes, properties, patch, integrity };
     }
+    const sourceVideo = primaryVideo(before);
+    if (codecMode === 'optimized' && sourceVideo.codec_name === 'h264') {
+      return await optimizeAvc(inputPath, outputPath, tempPath, tempDir, before, inputStat.size);
+    }
     const { patch, integrity, final } = await finalizeNova(inputPath, tempPath, before);
     const source = primaryVideo(before);
     const target = primaryVideo(final);
     const outputBytes = (await stat(tempPath)).size;
     await rename(tempPath, outputPath);
-    return { success: true, method, mode: 'vague-nova-v3.1', output: outputPath,
+    return { success: true, method, codecMode, videoReencoded: false, mode: 'vague-nova-v3.1', output: outputPath,
       inputBytes: inputStat.size, outputBytes, sourceVideoCodec: source.codec_name,
       outputVideoCodec: target.codec_name,
       properties: { width: target.width, height: target.height,

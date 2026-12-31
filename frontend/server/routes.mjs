@@ -52,7 +52,7 @@ export function mountHD(app, {pool, publicOrigin, authenticate, usage, monitor, 
   api.get('/account', async (req,res) => {
     if (!google(req.hd)) return res.json({login:googleLogin || null});
     const data = await usage?.(req.hd.id);
-    const result = {email:req.hd.email, now:Date.now(),processing:typeof processVideo==='function'};
+    const result = {email:req.hd.email, now:Date.now(),processing:typeof processVideo==='function',codecOptimization:processVideo?.supportsCodecOptimization===true};
     if (data && ['trial','monthly','lifetime'].includes(data.plan)) {
       const {plan,remaining,resetAt,processed,expiresAt} = data;
       if (plan === 'trial' && Number.isInteger(remaining) && remaining >= 0 && remaining <= 3 &&
