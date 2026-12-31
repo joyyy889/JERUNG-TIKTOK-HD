@@ -409,6 +409,14 @@ async function run(){
    await click('.review-form button[type="submit"]');
    await waitText('#live-reviews [data-review-action]','Review saved.');
    await noOverflow();
+   // Wait for the monitor's mocked SSE failure and successful poll to
+   // complete before leaving the document. WebKit may otherwise report a
+   // CORS/access-control console exception for an intercepted request
+   // cancelled by hard navigation. Exercise normal SPA cleanup instead.
+   await page.locator('.ws-monitor-indicator.is-partial').waitFor();
+   await click('#back');
+   assert.equal(await page.locator('body').getAttribute('data-page'),'home');
+   assert.equal(sseClients.size,0);
  }
  assert.equal(reviewSubmitted,2);
  // Client-engine staging flow (maintenance is still mocked OFF).
