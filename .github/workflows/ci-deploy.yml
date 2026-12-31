@@ -12,6 +12,7 @@ permissions:
 
 jobs:
   test:
+    if: github.ref != 'refs/heads/audit/phase3-dokku-readonly'
     runs-on: ubuntu-latest
     services:
       mysql:
@@ -52,6 +53,7 @@ jobs:
         run: npm test --prefix frontend
 
   browser:
+    if: github.ref != 'refs/heads/audit/phase3-dokku-readonly'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -109,6 +111,7 @@ jobs:
           NODE_PATH="$RUNNER_TEMP/jerung-browser/node_modules" node frontend/browser-tests/client-native.cjs
 
   video-engine:
+    if: github.ref != 'refs/heads/audit/phase3-dokku-readonly'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -156,3 +159,53 @@ jobs:
           DOKKU_HOST: ${{ secrets.DOKKU_HOST }}
         # The deploy repository is a deployment target, not a shared branch.
         run: git push --force "ssh://dokku@${DOKKU_HOST}/jerung-tiktok-hd" HEAD:master
+
+  phase3-access-audit:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/audit/phase3-dokku-readonly'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: production
+    steps:
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.DOKKU_SSH_KEY }}
+      - name: Trust existing pinned Dokku host key
+        env:
+          DOKKU_KNOWN_HOSTS: ${{ secrets.DOKKU_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$DOKKU_KNOWN_HOSTS" >> "$HOME/.ssh/known_hosts"
+      - name: Read-only access and configuration presence audit
+        env:
+          DOKKU_HOST: ${{ secrets.DOKKU_HOST }}
+        run: |
+          set -euo pipefail
+          remote=(ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 "dokku@${DOKKU_HOST}")
+          if keys=$(timeout 30s "${remote[@]}" config:keys jerung-tiktok-hd 2>/dev/null); then
+            echo "Dokku config:keys: access confirmed"
+          else
+            echo "Dokku config:keys: not confirmed (command failed or permission denied)"
+            exit 1
+          fi
+          # Filter exact known application key names only; never emit the raw response.
+          for key in PUBLIC_ORIGIN HD_DATABASE_USER HD_DATABASE_PASSWORD HD_DATABASE_NAME HD_DATABASE_SOCKET HD_DATABASE_HOST SESSION_SECRET GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET OWNER_EMAIL HD_LOCAL_PROCESSING HD_LOCAL_SESSION_SECRET HD_LOCAL_LEDGER_MODULE HD_LOCAL_LEASE_MS; do
+            if printf '%s\n' "$keys" | grep -Eq "^[[:space:]]*${key}[[:space:]]*$"; then
+              echo "$key: present"
+            else
+              echo "$key: not listed in app config"
+            fi
+          done
+          unset keys
+          # Read only a non-secret flag, and report a boolean rather than its value.
+          if flag=$(timeout 30s "${remote[@]}" config:get jerung-tiktok-hd HD_LOCAL_PROCESSING 2>/dev/null); then
+            if [[ "$flag" == 1 ]]; then
+              echo "Local processing: explicitly enabled"
+            else
+              echo "Local processing: not explicitly enabled in app config"
+            fi
+          else
+            echo "Local processing flag read: unavailable or unset"
+          fi
+          unset flag
+          echo "No config writes, deploy, restarts or database changes performed."
+          echo "config:set authority remains untested (read-only audit)."
