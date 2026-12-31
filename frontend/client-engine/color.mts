@@ -48,6 +48,7 @@ export function hdrPixel(y:number,cb:number,cr:number,c:Color):[number,number,nu
 type Plane={data:Uint8Array|Uint16Array;stride:number;offset:number;width:number;height:number;step:number};
 const value=(p:Plane,x:number,y:number)=>p.data[p.offset+y*p.stride+x*p.step];
 function readScaled(p:Plane,x:number,y:number,w:number,h:number){
+ if(p.width===w&&p.height===h)return value(p,x,y);
  const sx=clamp((x+.5)*p.width/w-.5,0,p.width-1),sy=clamp((y+.5)*p.height/h-.5,0,p.height-1),a=Math.floor(sx),b=Math.floor(sy),a1=Math.min(a+1,p.width-1),b1=Math.min(b+1,p.height-1),fx=sx-a,fy=sy-b;
  return (value(p,a,b)*(1-fx)+value(p,a1,b)*fx)*(1-fy)+(value(p,a,b1)*(1-fx)+value(p,a1,b1)*fx)*fy;
 }
@@ -67,6 +68,12 @@ export function planarTransform(planes:Plane[],w:number,h:number,input:Color,out
 }
 export function makeFrame(data:Uint8Array|Uint16Array,w:number,h:number,c:Color,timestamp:number,duration:number){
  const bytes=c.depth===10?2:1,n=w*h*bytes,q=n/4;
+ if(c.depth===8){
+  // Prefer NV12 for hardware encoders; explicitly interleave chroma. Some
+  // native paths accept I420 but corrupt the luma during conversion.
+  const semi=new Uint8Array(n+2*q);semi.set(data.subarray(0,n),0);for(let i=0;i<q;i++){semi[n+2*i]=data[n+i];semi[n+2*i+1]=data[n+q+i]}
+  try{return new VideoFrame(semi,{format:'NV12',codedWidth:w,codedHeight:h,timestamp,duration,colorSpace:webColor(c),layout:[{offset:0,stride:w},{offset:n,stride:w}]})}catch{}
+ }
  return new VideoFrame(data,{format:c.depth===10?'I420P10':'I420',codedWidth:w,codedHeight:h,timestamp,duration,colorSpace:webColor(c),layout:[{offset:0,stride:w*bytes},{offset:n,stride:w/2*bytes},{offset:n+q,stride:w/2*bytes}]});
 }
 export async function convertFrame(frame:VideoFrame,w:number,h:number,input:Color,output:Color,duration:number){

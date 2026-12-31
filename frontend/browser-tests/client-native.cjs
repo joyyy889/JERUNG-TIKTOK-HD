@@ -23,21 +23,43 @@ const probe=(f,stream)=>JSON.parse(execFileSync('ffprobe',['-v','error','-select
   server.listen(0,'127.0.0.1');await once(server,'listening');
   browser=await(name==='webkit'?webkit:chromium).launch(name==='chromium'&&process.env.OCEAN_CHROMIUM?{executablePath:process.env.OCEAN_CHROMIUM,args:['--no-sandbox']}:{});const page=await browser.newPage();await page.goto('http://127.0.0.1:'+server.address().port);
   const result=await page.evaluate(async()=>{
-   const n=await import('/client-engine/nova.mjs'),c=await import('/client-engine/codecs.mjs'),t=await import('/client-engine/transform.mjs');
+   const n=await import('/client-engine/nova.mjs'),c=await import('/client-engine/codecs.mjs'),t=await import('/client-engine/transform.mjs'),color=await import('/client-engine/color.mjs');
    const s44=await(await fetch('/sample/source44100.mp4')).blob(),s48=await(await fetch('/sample/source48000.mp4')).blob();
    const [v,a]= (await n.readMovie(s44)).tracks,cap=await c.inspectCapabilities(s48,{method:'jerung',codecMode:'original',target:'1080p'});
    const results={cap,decoder:typeof VideoDecoder!=='undefined'&&await c.probeVideoInput(v),aac:typeof AudioEncoder!=='undefined'&&typeof AudioDecoder!=='undefined'&&await c.probeAudio(c.audioConfig(a.entry[0],a.scale),new Uint8Array(await a.samples[0].blob.arrayBuffer()))&&await c.probeAudioEncode(a),operations:[],outputs:[]};
    const encode=async blob=>{const u=new Uint8Array(await blob.arrayBuffer());let s='';for(let p=0;p<u.length;p+=32768)s+=String.fromCharCode(...u.subarray(p,p+32768));return btoa(s)};
-   if(results.aac){const start=performance.now(),aux=await c.normalizeAAC(a);const out=await n.buildNova(s44,await n.memoryWriter(),{auxiliary:aux});results.outputs.push({operation:'AAC44',ms:performance.now()-start,bytes:out.size,data:await encode(out)})}
+   if(results.aac){const start=performance.now(),aux=await c.normalizeAAC(a);const out=await n.buildNova(s44,await n.memoryWriter(),{auxiliary:aux});if(cap.original)await c.validateDecode(out);results.outputs.push({operation:'AAC44',ms:performance.now()-start,bytes:out.size,data:await encode(out)})}
    if(cap.original){const start=performance.now(),out=await n.buildNova(s48,await n.memoryWriter());await c.validateDecode(out);results.outputs.push({operation:'Original48',ms:performance.now()-start,bytes:out.size,data:await encode(out)})}
    for(const [operation,target] of [['optimized',undefined],['resolution','720p'],['hdr',undefined]]){
     const supported=results.decoder&&await t.canTransform(v,operation,target);
     results.operations.push({operation,supported});if(!supported)continue;
-    const start=performance.now(),base=await t.transformVideo(s48,await n.memoryWriter(),await n.memoryWriter(),operation,target),out=await n.buildNova(base,await n.memoryWriter());
+    if(operation==='resolution'){
+     const src=(await n.readMovie(s48)).tracks[0],plan=t.transformPlan(src,operation,target),data={};
+     let first=true;await c.decodeVideo(src,async f=>{if(!first)return;first=false;
+      async function raw(frame){const bytes=new ArrayBuffer(frame.allocationSize()),layout=await frame.copyTo(bytes);return {format:frame.format,width:frame.displayWidth,height:frame.displayHeight,layout,payload:await encode(new Blob([bytes]))}}
+      data.source=await raw(f);
+      const resized=await color.convertFrame(f,plan.config.width,plan.config.height,plan.input,plan.output,33333);try{data.scaled=await raw(resized)}finally{resized.close()}
+     });results.resizeDiagnostic=data;
+    }
+    const start=performance.now(),base=await t.transformVideo(s48,await n.memoryWriter(),await n.memoryWriter(),operation,target),out=await n.buildNova(base,await n.memoryWriter());if(cap.original)await c.validateDecode(out);
     results.outputs.push({operation,ms:performance.now()-start,bytes:out.size,data:await encode(out)});
    }
    return results;
   });
+  if(result.resizeDiagnostic){
+   const d=result.resizeDiagnostic;
+   for(const [label,f] of Object.entries(d)){
+    const raw=Buffer.from(f.payload,'base64'),plane=f.layout[0],values=[];
+    for(let j=0;j<4;j++){const x=Math.floor(f.width*(j%2?.75:.25)),y=Math.floor(f.height*(j>=2?.75:.25));values.push(raw[plane.offset+y*plane.stride+x])}
+    console.log(JSON.stringify({browser:name,stage:label,format:f.format,layout:f.layout,values}));
+    // Repack exactly as tightly packed yuv420p/nv12 for independent FFmpeg reference.
+    const parts=[];for(let i=0;i<f.layout.length;i++){const pl=f.layout[i],w=i&&f.format==='I420'?f.width/2:f.width,h=i?f.height/2:f.height;for(let y=0;y<h;y++)parts.push(raw.subarray(pl.offset+y*pl.stride,pl.offset+y*pl.stride+w))}
+    const path=join(dir,label+'.raw');await writeFile(path,Buffer.concat(parts));
+    const metric=spawnSync('ffmpeg',['-v','info','-i',join(dir,'source48000.mp4'),'-pixel_format',f.format==='NV12'?'nv12':'yuv420p','-video_size',f.width+'x'+f.height,'-f','rawvideo','-i',path,'-lavfi',`[0:v]scale=${f.width}:${f.height}:flags=bilinear,setsar=1[ref];[ref][1:v]ssim`,'-frames:v','1','-f','null','-'],{encoding:'utf8'});
+    console.log(JSON.stringify({browser:name,stage:label,rawSSIM:metric.stderr.match(/All:([0-9.]+)/)?.[1]??null}));
+   }
+   delete result.resizeDiagnostic;
+  }
   for(const item of result.outputs){
    const out=join(dir,item.operation+'.mp4');await writeFile(out,Buffer.from(item.data,'base64'));delete item.data;
    ff(['-xerror','-i',out,'-map','0:v','-map','0:a','-f','null','-']);

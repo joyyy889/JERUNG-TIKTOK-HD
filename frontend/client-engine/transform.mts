@@ -41,15 +41,19 @@ export async function canTransform(t:Track,operation:Operation,target?:string,ac
   // Verify exact resolution, HEVC profile, decoder configuration and native
   // color path by encoding and decoding one real planar sample, not just API
   // presence. No source bytes or user video are uploaded.
-  let error:unknown,desc:Bytes|undefined,chunk:any,decoded=0,enc:VideoEncoder|undefined,dec:VideoDecoder|undefined;
+  let error:unknown,desc:Bytes|undefined,chunk:any,decoded=0,enc:VideoEncoder|undefined,dec:VideoDecoder|undefined,verifiedPixels:Promise<void>|undefined;
   try{
-   const n=config.width*config.height,raw=output.depth===10?new Uint16Array(n*3/2):new Uint8Array(n*3/2);raw.fill(output.depth===10?64:16,0,n);raw.fill(output.depth===10?512:128,n);
+   const n=config.width*config.height,raw=output.depth===10?new Uint16Array(n*3/2):new Uint8Array(n*3/2);const scale=output.depth===10?4:1;
+   for(let y=0;y<config.height;y++)for(let x=0;x<config.width;x++)raw[y*config.width+x]=scale*(y<config.height/2?(x<config.width/2?32:96):(x<config.width/2?160:224));raw.fill(output.depth===10?512:128,n);
    enc=new VideoEncoder({output:(ch,meta)=>{chunk=ch;if(meta.decoderConfig?.description)desc=configBytes(meta.decoderConfig.description)},error:e=>error=e});
    enc.configure(config);const frame=makeFrame(raw,config.width,config.height,output,0,Math.round(1e6/config.framerate));try{enc.encode(frame,{keyFrame:true})}finally{frame.close()}
    await bounded(enc.flush(),3500);if(error||!desc||!chunk||chunk.type!=='key')return false;verifyDescription(desc,output.depth);
-   dec=new VideoDecoder({output:f=>{try{verifyColorAndSize(f,output,config.width,config.height);decoded++}catch(e){error=e}finally{f.close()}},error:e=>error=e});
+   dec=new VideoDecoder({output:f=>{verifiedPixels=(async()=>{try{verifyColorAndSize(f,output,config.width,config.height);
+     const buffer=new ArrayBuffer(f.allocationSize()),layout=await f.copyTo(buffer),luma=output.depth===10?new Uint16Array(buffer):new Uint8Array(buffer),bytes=output.depth===10?2:1;
+     for(let j=0;j<4;j++){const x=Math.floor(config.width*(j%2?.75:.25)),y=Math.floor(config.height*(j>=2?.75:.25)),value=luma[layout[0].offset/bytes+y*layout[0].stride/bytes+x];if(Math.abs(value-(32+64*j)*scale)>12*scale)throw Error('Native planar encoder pixel probe mismatch')}
+     decoded++}catch(e){error=e}finally{f.close()}})()},error:e=>error=e});
    const header=t.entry[0].data.slice(0,78),dv=new DataView(header.buffer);dv.setUint16(24,config.width);dv.setUint16(26,config.height);const entry={type:'hvc1',data:concat(header,box('hvcC',desc),colorBox(output))};
-   const {range,...decode}=videoConfig({...t,entry:[entry]});dec.configure(decode);dec.decode(chunk);await bounded(dec.flush(),3500);return !error&&decoded===1;
+   const {range,...decode}=videoConfig({...t,entry:[entry]});dec.configure(decode);dec.decode(chunk);await bounded(dec.flush(),3500);if(verifiedPixels)await bounded(verifiedPixels,2000);return !error&&decoded===1;
   }finally{if(enc&&enc.state!=='closed')enc.close();if(dec&&dec.state!=='closed')dec.close()}
  }catch{return false}
 }
