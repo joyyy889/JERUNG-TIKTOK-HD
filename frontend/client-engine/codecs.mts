@@ -80,7 +80,7 @@ export async function normalizeAAC(t:Track,signal?:AbortSignal):Promise<Auxiliar
 }
 export async function inspectCapabilities(file:Blob){
  const disabled={original:false,optimized:false,hdr:false,resolutions:[] as string[]};
- try{if(typeof Worker==='undefined'||typeof VideoDecoder==='undefined'||typeof AudioDecoder==='undefined')return disabled;
+ try{if(typeof VideoDecoder==='undefined'||typeof AudioDecoder==='undefined')return disabled;
  const {tracks}=await readMovie(file),[v,a]=tracks,{range,...config}=videoConfig(v);
  const [{supported:video},{supported:audio}]=await Promise.all([bounded(VideoDecoder.isConfigSupported(config)),bounded(AudioDecoder.isConfigSupported(audioConfig(a.entry[0],a.scale)))]);
  // PCE description used in the reference tail must be accepted by the decoder.

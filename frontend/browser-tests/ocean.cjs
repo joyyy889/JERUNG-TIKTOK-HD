@@ -129,6 +129,9 @@ async function run(){
  await page.locator('[data-action="startJob"]:enabled').waitFor();
  assert.equal(await page.locator('[data-action="method:hdr"]').isDisabled(),true);
  assert.equal(await page.locator('input[value="optimized"]').isDisabled(),true);
+ // Late preview metadata must not undo the local capability lock.
+ await page.evaluate(()=>renderMediaDetails());
+ assert.equal(await page.locator('input[value="optimized"]').isDisabled(),true);
  await click('[data-action="method:resolution"]');
  assert.equal(await page.locator('#target option[value="1080p"]').evaluate(x=>x.disabled),true);
  assert.equal(await page.locator('#target').inputValue(),'720p');

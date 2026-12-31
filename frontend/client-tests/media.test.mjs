@@ -8,7 +8,7 @@ import {performance} from 'node:perf_hooks';
 const dir=await mkdtemp(join(tmpdir(),'jerung-client-test-'));
 const run=(cmd,args)=>execFileSync(cmd,args,{maxBuffer:32*1024*1024,stdio:['ignore','pipe','pipe']});
 run(process.execPath,['frontend/client-build.mjs',dir]);
-const {buildNova,memoryWriter,readMovie,validateNova,TAIL}=await import(join(dir,'nova.mjs'));
+const {buildNova,memoryWriter,readMovie,validateNova,TAIL,boxes}=await import(join(dir,'nova.mjs'));
 const {audioConfig,videoConfig}=await import(join(dir,'codecs.mjs'));
 const {planGPU}=await import(join(dir,'gpu.mjs'));
 const ff=(args)=>run('ffmpeg',['-hide_banner','-loglevel','error','-y',...args]);
@@ -30,6 +30,17 @@ test('Nova V3.1 original: AVC 1080p30, HEVC 2K60, AVC 4K60 and HQ packet parity'
   assert.deepEqual(probe(hq,'v:0'),probe(out,'v:0'));
   console.log(JSON.stringify({name,inputBytes:file.size,outputBytes:result.size,clientPortMilliseconds:Math.round(ms),hqMilliseconds:Math.round(hqMs),hqBytes:(await readFile(hq)).length,nodeRSS:process.memoryUsage().rss,scope:'Node Blob writer + byte validation; not mobile/browser peak RAM or full decode'}));
  }
+});
+test('HEVC Main 10 1080p120 keeps packet timing and BT.2020/PQ container signaling',async()=>{
+ const p=join(dir,'hdr120.mp4'),raw=join(dir,'hdr120-raw.mp4'),out=join(dir,'hdr120-out.mp4');
+ ff(['-f','lavfi','-i','testsrc2=s=1920x1080:r=120','-f','lavfi','-i','sine=frequency=440:sample_rate=48000','-t','0.3','-c:v','libx265','-preset','ultrafast','-threads','2','-x265-params','pools=1:frame-threads=1:log-level=error:hdr10=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc','-pix_fmt','yuv420p10le','-color_primaries','bt2020','-color_trc','smpte2084','-colorspace','bt2020nc','-c:a','aac','-ac','2','-tag:v','hvc1','-movflags','+faststart',raw]);
+ ff(['-i',raw,'-map','0','-c','copy','-color_primaries','bt2020','-color_trc','smpte2084','-colorspace','bt2020nc','-movflags','+faststart+write_colr',p]);
+ const file=new Blob([await readFile(p)]),result=await buildNova(file,await memoryWriter());
+ await writeFile(out,Buffer.from(await result.arrayBuffer()));ff(['-xerror','-i',out,'-map','0:v','-map','0:a','-f','null','-']);
+ assert.equal((await readMovie(result,true)).tracks[0].samples.length,36);
+ assert.deepEqual(probe(p,'v:0'),probe(out,'v:0'));
+ const hdr=(await readMovie(result,true)).tracks[0];assert.equal(videoConfig(hdr).range,'unknown-or-hdr');
+ const colr=boxes(hdr.entry[0].data.subarray(78)).find(b=>b.type==='colr');assert.ok(colr);assert.deepEqual([...colr.data.subarray(4,10)],[0,9,0,16,0,9]);
 });
 test('44.1 kHz original preserved; independently normalized 48 kHz auxiliary fixture',async()=>{
  const p=input('441',320,240,30,'libx264',44100),normalized=join(dir,'normalized.mp4');

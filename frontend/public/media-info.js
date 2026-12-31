@@ -112,13 +112,15 @@ function bitrateAdvice(m){
 function updateCodecControls(){
  const panel=$('codecModePanel');if(!panel)return;
  panel.hidden=method!=='jerung';
- const enabled=auditMode||customer?.codecOptimization===true;
+ const local=localEnabled();
+ const enabled=auditMode||(local?localCaps()?.optimized===true:customer?.codecOptimization===true);
  for(const radio of panel.querySelectorAll('input')){
    radio.disabled=auditBusy()||(radio.value==='optimized'&&!enabled);
    radio.checked=radio.value===codecMode;
  }
  const status=$('codecModeStatus');
- if(!enabled)status.textContent=tr('Optimized mode is not available on the connected worker yet.','Mod Optimized belum tersedia pada worker.');
+ if(local&&localCaps()&&!enabled)status.textContent=tr('🔒 Not supported on this device','🔒 Tidak disokong pada peranti ini');
+ else if(!enabled)status.textContent=tr('Optimized mode is not available on the connected worker yet.','Mod Optimized belum tersedia pada worker.');
  else if(codecMode==='optimized')status.textContent=tr('AVC is re-encoded to HEVC (lossy). HEVC is copied. HDR AVC must use Original.','AVC dikod semula ke HEVC (lossy). HEVC disalin. AVC HDR mesti guna Original.');
  else status.textContent=tr('Keep the original video codec and packets.','Kekalkan codec dan paket video asal.');
  const advice=$('bitrateAdvice');
