@@ -9,9 +9,15 @@ const logo='<img class="logo" src="assets/logo.jpg" alt="JERUNG HD">';
 let manualSplit = null;
 
 function browserNotice(){
-  if(!['home','ws','tt'].includes(page)||! /TikTok|musical_ly|BytedanceWebview|aweme/i.test(navigator.userAgent)) return;
+  const kind=detectInAppBrowser(navigator.userAgent, {
+    standalone:navigator.standalone===true || matchMedia('(display-mode: standalone)').matches,
+    maxTouchPoints:navigator.maxTouchPoints
+  });
   const brand=app.querySelector('.premium-brand');
-  if(!brand)return;
+  app.classList.toggle('has-browser-notice',Boolean(kind && brand));
+  if(!kind || !brand)return;
+  const browserLabel=kind==='tiktok'?'TikTok In-App Browser.':tr('an in-app browser.','browser dalam aplikasi.');
+  const instruction=kind==='tiktok'?tr('Tap ••• → Open in browser','Tekan ••• → Open in browser'):tr('Open in your browser or copy the link below','Buka melalui browser pilihan atau salin link di bawah');
   const link=new URL('/', 'https://jerunghd.com');
   if(page!=='home')link.searchParams.set('page',page);
   const ref=new URLSearchParams(location.search).get('ref');
@@ -19,7 +25,7 @@ function browserNotice(){
   const notice=document.createElement('aside');
   notice.className='smart-browser-notice';
   notice.setAttribute('aria-label',tr('IMPORTANT NOTICE','NOTIS PENTING'));
-  notice.innerHTML=`<strong class="browser-notice-title"><span aria-hidden="true" class="browser-notice-icon">⚠</span><span>${tr('IMPORTANT NOTICE','NOTIS PENTING')}</span></strong><p>${tr('You are currently in the','Korang sedang berada dalam')} <b>TikTok In-App Browser.</b> ${tr('Open the official website using your','Buka website rasmi melalui')} <b>${tr('preferred browser','browser pilihan korang')}</b> ${tr('for full access.','untuk akses penuh.')}</p><div class="browser-notice-instruction">${tr('Tap','Tekan')} ••• → Open in browser</div><div class="browser-notice-copy"><span>${esc(link.host)}</span><button type="button">${tr('Copy Link','Salin Link')}</button></div><small role="status" class="browser-notice-status"></small>`;
+  notice.innerHTML=`<strong class="browser-notice-title"><span aria-hidden="true" class="browser-notice-icon">⚠</span><span>${tr('IMPORTANT NOTICE','NOTIS PENTING')}</span></strong><p>${tr(kind==='tiktok'?'You are currently in the':'You are currently in','Korang sedang berada dalam')} <b>${browserLabel}</b> ${tr('Open the official website using your','Buka website rasmi melalui')} <b>${tr('preferred browser','browser pilihan korang')}</b> ${tr('for full access.','untuk akses penuh.')}</p><div class="browser-notice-instruction">${instruction}</div><div class="browser-notice-copy"><span>${esc(link.host)}</span><button type="button">${tr('Copy Link','Salin Link')}</button></div><small role="status" class="browser-notice-status"></small>`;
   brand.after(notice);
   const button=notice.querySelector('button'),status=notice.querySelector('[role=status]');
   button.addEventListener('click',async()=>{
@@ -409,7 +415,9 @@ const reviewReturn = sessionStorage.getItem('review-login-return');
 sessionStorage.removeItem('review-login-return');
 if (jerungReviews.hasWhatsAppToken) navigate('ws');
 else if (reviewReturn === 'admin') location.replace('/joyniky/?reviews');
-else if (reviewReturn === 'tt' || referral !== null) navigate('tt');
+else if (reviewReturn === 'tt') navigate('tt');
+else if (new URLSearchParams(location.search).get('page') === 'checker') navigate('checker');
+else if (referral !== null) navigate('tt');
 else if (new URLSearchParams(location.search).get('page') === 'ws') navigate('ws');
 else if (new URLSearchParams(location.search).get('page') === 'tt') navigate('tt');
 else render();

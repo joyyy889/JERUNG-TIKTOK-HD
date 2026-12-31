@@ -6,6 +6,8 @@ const {createServer}=require('node:http');
 const {resolve,extname}=require('node:path');
 const {once}=require('node:events');
 const {chromium,webkit}=require('playwright');
+const browserFixtures=require('../fixtures/browser-user-agents.json');
+const fixtureUA=name=>browserFixtures.find(f=>f.name===name).ua;
 const root=resolve(__dirname,'../public');
 const sample=resolve(root,'assets/before.mp4');
 const media={'html':'text/html','js':'text/javascript','css':'text/css','jpg':'image/jpeg','mp4':'video/mp4','mp3':'audio/mpeg'};
@@ -405,10 +407,11 @@ async function run(){
  // Verify the actual notice, not a mock of its HTML or styling.
  await page.goto(origin+'/');
  assert.equal(await page.locator('.smart-browser-notice').count(),0,'regular browsers must not see the warning');
- await page.addInitScript(()=>{
-   Object.defineProperty(navigator,'userAgent',{value:navigator.userAgent+' TikTok',configurable:true});
+ // Use a captured iOS TikTok UA with a Safari token and no ByteDance marker.
+ await page.addInitScript(ua=>{
+   Object.defineProperty(navigator,'userAgent',{value:ua,configurable:true});
    Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>{window.__noticeCopy=value}},configurable:true});
- });
+ },fixtureUA('Captured TikTok iOS 18 without ByteDance marker'));
  await page.goto(origin+'/');
  const notice=page.locator('.smart-browser-notice');
  await notice.waitFor();
@@ -444,7 +447,52 @@ async function run(){
  const currentPage=await page.evaluate(()=>document.body.dataset.page);
  await notice.getByRole('button',{name:'Copy Link'}).click();
  await page.waitForFunction(expected=>window.__noticeCopy===expected,'https://jerunghd.com/?page='+currentPage+'&ref=fixture');
- console.log(browserName+': passed TikTok browser warning design, languages, clipboard, reduced motion and responsive checks');
+ // Restore shipped maintenance mode (the earlier functional demo mocked it OFF).
+ await page.unroute('**/maintenance.js?*');
+ await page.setViewportSize({width:390,height:844});
+ await page.goto(origin+'/?page=tt');
+ await notice.waitFor();
+ assert.equal(await page.locator('#tt-maintenance-notice').count(),1);
+ assert.equal(await notice.evaluate(el=>el.inert || el.classList.contains('tt-maintenance-locked')),false);
+ assert.equal(await notice.evaluate(el=>getComputedStyle(el).zIndex),'11');
+ assert.equal(await page.locator('#app').evaluate(el=>getComputedStyle(el).zIndex),'auto');
+ assert.ok(await notice.getByRole('button',{name:'Copy Link'}).isEnabled());
+ await notice.getByRole('button',{name:'Copy Link'}).click();
+ await page.waitForFunction(()=>window.__noticeCopy==='https://jerunghd.com/?page=tt');
+ await click('[data-action="go:checker"]');
+ assert.equal(await page.locator('#tt-maintenance-notice').count(),0);
+ assert.equal(await notice.count(),1);
+ await notice.getByRole('button',{name:'Copy Link'}).click();
+ await page.waitForFunction(()=>window.__noticeCopy==='https://jerunghd.com/?page=checker');
+ // Copy Link must open Checker directly and preserve referral data.
+ await page.goto(origin+'/?page=checker&ref=fixture');
+ assert.equal(await page.locator('body').getAttribute('data-page'),'checker');
+ await notice.getByRole('button',{name:'Copy Link'}).click();
+ await page.waitForFunction(()=>window.__noticeCopy==='https://jerunghd.com/?page=checker&ref=fixture');
+ await page.goto(origin+'/?page=ws');
+ assert.equal(await page.locator('body').getAttribute('data-page'),'ws');
+ assert.equal(await notice.count(),1);
+ // Exercise real rendering without extra network loads. Each language toggle
+ // performs a full public-page rerender with a different UA fixture.
+ for(const [name,expected] of [
+   ['Synthetic regression: trill alone','TikTok In-App Browser.'],
+   ['Captured TikTok Android','TikTok In-App Browser.'],
+   ['Generic iOS WKWebView','browser dalam aplikasi.'],
+   ['iOS Safari',null],
+   ['Chrome iOS',null]
+ ]){
+   await page.evaluate(ua=>Object.defineProperty(navigator,'userAgent',{value:ua,configurable:true}),fixtureUA(name));
+   // Always verify in Malay, then reset to English for the next case.
+   await click('#language');
+   if(expected){
+     assert.equal(await notice.count(),1);
+     assert.match(await notice.locator('p').innerText(),new RegExp(expected.replace(/[.]/g,'\\.')));
+   }else{
+     assert.equal(await notice.count(),0,name+' must not show the warning');
+   }
+   await click('#language');
+ }
+ console.log(browserName+': passed global TikTok and generic WebView warning, real UA fixtures, standalone exclusions, maintenance, checker deep link, languages, clipboard, reduced motion and responsive checks');
  assert.deepEqual(errors,[]);
  console.log(browserName+': passed responsive layout, reduced motion, navigation, live API wiring, packages, tutorial, metadata, processing success/retry/download, guide, checkout and checker smoke tests');
  }finally{await browser.close();server.close()}
