@@ -547,3 +547,17 @@ label.audit-upload strong {
 #app .smart-browser-notice .browser-notice-status:empty{display:none}
 @media(max-width:480px){#app .smart-browser-notice{padding:16px}}
 @media(prefers-reduced-motion:reduce){#app .smart-browser-notice::after{animation:none}}
+
+.codec-mode-panel{margin:12px 0 0;padding:10px 12px 12px;border:1px solid rgba(77,230,255,.22);border-radius:14px;min-width:0;background:rgba(10,36,52,.35)}
+.codec-mode-panel[hidden],#bitrateAdvice[hidden]{display:none}
+.codec-mode-panel legend{font-size:.78rem;color:#a9d4df;padding:0 6px}
+.codec-mode-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.codec-mode-options label{display:flex;align-items:center;justify-content:center;gap:8px;min-width:0;margin:0;padding:9px 6px;border:1px solid rgba(77,230,255,.2);border-radius:9px;cursor:pointer}
+.codec-mode-options label:has(input:checked){border-color:var(--accent);background:rgba(77,230,255,.1)}
+.codec-mode-options input{width:auto;margin:0;accent-color:var(--accent)}
+.codec-mode-options label:has(input:disabled){opacity:.55;cursor:not-allowed}
+.codec-mode-panel small{display:block;margin-top:8px;line-height:1.4}
+#bitrateAdvice{color:#f5d58c}
+
+/* Silent device capability state; preserve ocean glass layout. */
+.method-choice:disabled .local-lock {font-size:.68rem;line-height:1.2;opacity:.85;white-space:normal}

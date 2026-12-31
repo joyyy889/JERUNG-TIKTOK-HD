@@ -5,6 +5,7 @@ const packageLimit = () => packageId()==='lifetime' ? '1 GB' : limits[packageId(
 const auditBusy = () => jobStage==='upload' || jobStage==='process';
 function canStart() {
   if (tiktokMaintenanceActive()) return false;
+  if (!localAvailable()) return false;
   if (!file || !validSize(file.size,packageId()) || auditBusy()) return false;
   if (auditMode) return auditAccount && (auditPackage!=='trial'||auditUsed<3);
   const u = customer?.usage;
@@ -25,6 +26,8 @@ function updateUpload() {
   if (!auditMode) $('uploadNote').textContent = customer?.processing && customer?.usage ? '' : customer?.email || customer?.login===null ? tr('Processing is currently unavailable.','Pemprosesan tidak tersedia buat masa ini.') : tr('Sign in to check processing availability.','Log masuk untuk semak ketersediaan pemprosesan.');
   if (!auditBusy() && jobStage==='idle') document.querySelector('[data-action="startJob"]').disabled=!canStart();
   updateUpgradeHint();
+  updateCodecControls();
+  localControls();
 }
 function workflow() { return '<section id="jobPanel" hidden aria-live="polite"></section>'; }
 
@@ -35,6 +38,8 @@ function jobView() {
   const start = document.querySelector('[data-action="startJob"]');
   for (const el of document.querySelectorAll('.method-choice,#target,#videoFile,#changeVideo'))
     el.disabled = busy || (el.dataset.action==='remove' && !file);
+  updateCodecControls();
+  localControls();
   $('uploadPanel').hidden = jobStage==='error' || (busy && revealed);
   panel.hidden = !($('uploadPanel').hidden);
   if (jobStage==='done') {
@@ -50,6 +55,12 @@ function jobView() {
     return;
   }
   if (jobStage==='error') {
+    if(pendingLocalSettlement){
+      panel.innerHTML=`<h2>${tr('Usage confirmation pending','Pengesahan penggunaan belum selesai')}</h2><p>${tr('Video validated. Retry confirmation without processing again.','Video sudah disahkan. Cuba pengesahan semula tanpa memproses lagi.')}</p>
+      ${btn(tr('Retry confirmation','Cuba pengesahan semula'),'retryJob','primary wide')}
+      ${btn(tr('Discard output (usage may already be recorded)','Buang output (penggunaan mungkin sudah direkod)'),'resetJob','wide')}`;
+      return;
+    }
     panel.innerHTML = `<h2>${tr('Processing Failed','Pemprosesan Gagal')}</h2>
       ${btn(tr('Try Again','Cuba Semula'),'retryJob','primary wide')}
       ${btn(tr('Choose Another Video','Pilih Video Lain'),'resetJob','wide')}`;
@@ -60,6 +71,7 @@ function jobView() {
   start.setAttribute('aria-busy','true');
   start.innerHTML = `<span class="job-spinner" role="status" aria-label="${tr('Processing','Memproses')}"></span>`;
   if (!revealed) return;
+  if(localFinalizing){panel.innerHTML=`<h2>${tr('Confirming usage','Mengesahkan penggunaan')}</h2><span class="job-spinner"></span>`;return;}
   const label = jobStage==='upload' ? tr('Uploading Video','Memuat Naik Video') : tr('Processing Video','Memproses Video');
   panel.innerHTML = `<h2>${label}</h2>
     ${jobProgress==null ? '<span class="job-spinner"></span>' : `<strong>${jobProgress}%</strong><progress max="100" value="${jobProgress}"></progress>`}
@@ -71,6 +83,7 @@ function stopJob() {
   jobRequest = null;
   current?.abort();
   revealed=false;
+  cleanLocalOutput();
   downloadURL=null;
 }
 function resetJob(clear=false) {
@@ -78,13 +91,14 @@ function resetJob(clear=false) {
   jobStage='idle';
   if (clear) {
     if (url) URL.revokeObjectURL(url);
-    url=file=meta=null;mediaInfo=null;
+    url=file=meta=null;mediaInfo=null;codecMode='original';
     sample=false;
     uploadError='';
   }
   render();
 }
 function startJob() {
+  if(pendingLocalSettlement){void pendingLocalSettlement();return;}
   refreshTrial();
   if (!canStart() || !['idle','error'].includes(jobStage)) return;
   stopJob();
@@ -104,6 +118,7 @@ function startJob() {
     jobView();
     return;
   }
+  if(localEnabled()){startLocalJob();return;}
   const xhr = jobRequest = new XMLHttpRequest();
   const params = new URLSearchParams({method,target,format:file.name.split('.').pop().toLowerCase()});
   xhr.open('POST','/api/hd/process?'+params);

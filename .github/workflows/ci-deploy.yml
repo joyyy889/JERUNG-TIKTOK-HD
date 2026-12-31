@@ -37,6 +37,12 @@ jobs:
         run: timeout --kill-after=10s 180s npm ci --prefix frontend
       - name: Build frontend
         run: npm run build --prefix frontend
+      - name: Verify production client asset build
+        run: |
+          mkdir -p "$RUNNER_TEMP/site/client-engine"
+          node frontend/client-build.mjs "$RUNNER_TEMP/site/client-engine"
+          diff -r frontend/dist/client-engine "$RUNNER_TEMP/site/client-engine"
+          for asset in "$RUNNER_TEMP/site/client-engine/"*.mjs; do node --check "$asset"; done
       - name: Run the test suite
         env:
           HD_TEST_HOST: 127.0.0.1
@@ -47,6 +53,7 @@ jobs:
 
   browser:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     env:
       PLAYWRIGHT_VERSION: '1.62.1'
     strategy:
@@ -90,6 +97,17 @@ jobs:
           OCEAN_BROWSER: ${{ matrix.browser }}
         run: NODE_PATH="$RUNNER_TEMP/jerung-browser/node_modules" node frontend/browser-tests/ocean.cjs
 
+      - name: Real native codec capability and media tests
+        timeout-minutes: 5
+        env:
+          OCEAN_BROWSER: ${{ matrix.browser }}
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -o Acquire::Retries=2
+            sudo apt-get install -y ffmpeg
+          fi
+          NODE_PATH="$RUNNER_TEMP/jerung-browser/node_modules" node frontend/browser-tests/client-native.cjs
+
   video-engine:
     runs-on: ubuntu-latest
     steps:
@@ -110,6 +128,9 @@ jobs:
       - name: Run video engine regressions
         timeout-minutes: 10
         run: npm test --prefix video-engine
+      - name: Client Nova V3.1 media regressions
+        timeout-minutes: 10
+        run: node --test frontend/client-tests/*.test.mjs
 
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
