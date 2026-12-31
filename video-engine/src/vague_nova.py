@@ -263,5 +263,6 @@ def process(source,output, experimental_v2=False):
         output.unlink(missing_ok=True); raise
 
 if __name__=='__main__':
-    try: print(json.dumps(process(*sys.argv[1:])))
+    if len(sys.argv)!=3: sys.exit('Usage: vague_nova.py INPUT OUTPUT (V3.1 only)')
+    try: print(json.dumps(process(sys.argv[1],sys.argv[2])))
     except subprocess.CalledProcessError as e: sys.exit(e.stderr.decode(errors='replace'))

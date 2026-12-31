@@ -48,3 +48,11 @@ test('Nova V3.1 is the sole AVC/HEVC formula at 44.1 and 48 kHz', { skip: !avail
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('Python worker rejects extra formula arguments', { skip: !available }, async () => {
+  const worker = new URL('../src/vague_nova.py', import.meta.url);
+  const result = spawnSync(process.env.PYTHON_PATH || 'python3',
+    [decodeURIComponent(worker.pathname), 'input.mp4', 'output.mp4', 'V2'], { encoding: 'utf8' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /V3.1 only/);
+});
