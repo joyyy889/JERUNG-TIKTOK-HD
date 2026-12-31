@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { optimizeVideo } from './optimizer.js';
 
-const usage = 'Usage: npm run optimize -- <input.mp4|input.mov> <output.mp4> [--method hdr|jerung|resize] [--resolution hd|2k|4k] [--kilatframe V0|V1|V2|V3|V4]';
+const usage = 'Usage: npm run optimize -- <input.mp4|input.mov> <output.mp4> [--method hdr|jerung|resize] [--resolution hd|2k|4k] [--kilatframe V0 (legacy Nova alias)]';
 const [, , input, output, ...args] = process.argv;
 const flags = new Map();
 for (let i = 0; i < args.length; i += 2) {

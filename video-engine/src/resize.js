@@ -56,7 +56,12 @@ export function buildResizeEncoding(video, target, bitrate, encoder = 'hevc_nven
 }
 
 export function validateResizeOutput(source, output, pixelFormat) {
-  if (output.codec_name !== 'hevc' || output.codec_tag_string !== 'hvc1' || output.pix_fmt !== pixelFormat) {
+  // FFmpeg reports the full-range 8-bit 4:2:0 alias as yuvj420p.
+  // Accept only this exact equivalence when the source AND output are full-range.
+  const formatMatches = output.pix_fmt === pixelFormat ||
+    (pixelFormat === 'yuv420p' && output.pix_fmt === 'yuvj420p' &&
+      source.color_range === 'pc' && output.color_range === 'pc');
+  if (output.codec_name !== 'hevc' || output.codec_tag_string !== 'hvc1' || !formatMatches) {
     throw new Error('Resize output must be HEVC with the requested pixel format and hvc1 tag');
   }
   for (const field of Object.keys(COLOR_ARGS)) {
