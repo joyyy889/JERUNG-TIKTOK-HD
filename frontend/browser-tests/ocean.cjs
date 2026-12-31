@@ -441,12 +441,18 @@ async function run(){
  assert.equal(await notice.locator('.browser-notice-instruction').innerText(),'Tekan ••• → Open in browser');
  await noOverflow();
  await click('#language');
+ // Keep the WS monitor fixture healthy during notice navigation; its earlier
+ // disconnect/fallback coverage has already run above.
+ sseEnabled=true;
+ sseFixture={online:true,bots:{trial:'online',lifetime:'online'},processing:1,today:7,total:45,todayComplete:true};
  await page.goto(origin+'/?page=ws&ref=fixture');
  await notice.waitFor();
  // The existing referral routing takes precedence; verify the resulting page and referral are copied.
  const currentPage=await page.evaluate(()=>document.body.dataset.page);
  await notice.getByRole('button',{name:'Copy Link'}).click();
  await page.waitForFunction(expected=>window.__noticeCopy===expected,'https://jerunghd.com/?page='+currentPage+'&ref=fixture');
+ if(currentPage==='ws') await page.locator('.ws-monitor-indicator.is-online').waitFor();
+ await click('#back'); // close any active monitor before the next full navigation
  // Restore shipped maintenance mode (the earlier functional demo mocked it OFF).
  await page.unroute('**/maintenance.js?*');
  await page.setViewportSize({width:390,height:844});
@@ -469,9 +475,14 @@ async function run(){
  assert.equal(await page.locator('body').getAttribute('data-page'),'checker');
  await notice.getByRole('button',{name:'Copy Link'}).click();
  await page.waitForFunction(()=>window.__noticeCopy==='https://jerunghd.com/?page=checker&ref=fixture');
- await page.goto(origin+'/?page=ws');
+ await page.goto(origin+'/');
+ await click('[data-action="go:ws"]');
  assert.equal(await page.locator('body').getAttribute('data-page'),'ws');
  assert.equal(await notice.count(),1);
+ await page.locator('.ws-monitor-indicator.is-online').waitFor();
+ await notice.getByRole('button',{name:'Copy Link'}).click();
+ await page.waitForFunction(()=>window.__noticeCopy==='https://jerunghd.com/?page=ws');
+ await click('#back'); // close EventSource before repeatedly rerendering the notice
  // Exercise real rendering without extra network loads. Each language toggle
  // performs a full public-page rerender with a different UA fixture.
  for(const [name,expected] of [
