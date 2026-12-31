@@ -43,7 +43,7 @@ function applyTikTokMaintenance() {
     }
   }
   // Keep the checker readily accessible without scrolling through the closed page.
-  if (checker) app.querySelector('.premium-brand').after(checker);
+  if (checker) (app.querySelector('.smart-browser-notice') || app.querySelector('.premium-brand')).after(checker);
   document.body.append(overlay);
   updateTikTokTapeGeometry();
 }

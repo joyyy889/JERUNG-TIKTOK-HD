@@ -3,7 +3,10 @@ body[data-page="tt"] #app .tt-maintenance-locked {
   filter: grayscale(1) brightness(.55);
 }
 #app .tt-maintenance-locked { pointer-events: none; user-select: none; }
-body[data-page="tt"] #app .premium-brand + .checker-entry { margin: 0 0 16px; }
+body[data-page="tt"] #app :is(.premium-brand, .smart-browser-notice) + .checker-entry { margin: 0 0 16px; }
+/* The warning must stay above the decorative tape, not just accept clicks. */
+body[data-page="tt"] #app.has-browser-notice { z-index: auto; }
+body[data-page="tt"] #app .smart-browser-notice { z-index: 11; }
 /* Keep navigation and language controls above the decorative, non-blocking tape. */
 body[data-page="tt"]:has(.tt-maintenance-overlay) > header { z-index: 11; }
 .tt-maintenance-overlay {
