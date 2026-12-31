@@ -1,22 +1,17 @@
 # JERUNG TIKTOK HD — video engine
 
-## Jerung Method — automatic codec routing
+## Active HQ formula — Nova V3.1 only
 
-Omit `--kilatframe` (or leave the JavaScript option undefined) for automatic routing. The engine uses the existing input probe. No frontend selector or GPU is required for these paths.
-
-- H.264/AVC uses Vague Nova V2 with video stream copy.
-- HEVC with one 48 kHz stereo AAC-LC track and no extra streams uses KilatFrame V4 native copy. V4 changes the audio tail. Its container and integrity checks still apply.
-- Other HEVC audio layouts go through the existing Nova checks, including support for 44.1 kHz stereo AAC. Nova requires one H.264/HEVC video and one stereo AAC track. Unsupported input or validation failures stop the job without retrying another engine.
-
-Explicit V0 still forces Nova. Explicit V1–V4 retain their original behavior. Python 3, FFmpeg and FFprobe must be available.
+- AVC and HEVC preserve the original video packets, timing, codec configuration, resolution, FPS, HDR and Dolby Vision signaling; mismatches fail closed.
+- Input requires one AVC/HEVC video and one stereo AAC track. The original AAC samples and presentation timeline are retained. 48 kHz AAC-LC uses direct packet reuse; 44.1 kHz AAC uses one normalized 48 kHz auxiliary encode, shared by two tracks. Both use the same 17-packet V3.1 tail.
+- HDR and Upscale retain their existing transform encoders and apply Nova V3.1 to the transformed core. Compatible 44.1/48 kHz stereo AAC-LC is copied during the transform; other audio is normalized.
+- V2 and KilatFrame are inactive R&D code, not fallbacks. Explicit V0 is a compatibility alias for V3.1; other variants are rejected. No environment setting can select another patch.
+- Python 3, FFmpeg and FFprobe must be installed. All three audio tracks and video must decode locally. TikTok playback and delivered quality still need actual uploads.
 
 ```bash
 npm --prefix video-engine run optimize -- input.mov output.mp4 --method jerung
 npm --prefix video-engine test
 ```
-
-HDR and Upscale retain their encoder settings and V4 finalization. Passing local validation does not guarantee TikTok HD delivery.
-
 
 This isolated Node.js video engine does not modify the existing `studio-web` frontend.
 
@@ -31,7 +26,7 @@ npm run optimize -- input.mov output.mp4 --method hdr
 
 - SDR is converted in linear light to BT.2020 PQ with SDR reference white mapped to approximately 203 nits. Untagged SDR defaults to limited-range BT.709.
 - PQ and HLG use the Smart HDR profile, with a 10% linear-light lift as the initial tuning. HLG uses a 1,000-nit nominal display reference. Dolby Vision and HDR10+ are outside this profile.
-- Output is HEVC Main 10, BT.2020 PQ, standard MP4 with `hvc1` and faststart, with shared V4 finalization.
+- Output is HEVC Main 10, BT.2020 PQ, standard MP4 with `hvc1` and faststart, with shared Nova V3.1 finalization.
 - The worker needs FFmpeg built with `zscale`/libzimg and `hevc_nvenc`, and a supported NVIDIA GPU and driver. Color filtering uses the worker CPU and HEVC encoding uses NVENC. For local testing, set `JERUNG_HDR_ENCODER=libx265` explicitly.
 
 Cloud worker provisioning and frontend job dispatch are handled by the application.
@@ -54,33 +49,22 @@ npm run optimize -- input.mov output.mp4 --method resize --resolution 2k
 The preset fits the source display aspect ratio inside the selected bounds, with
 even dimensions and square pixels. The worker upscales or downscales with FFmpeg
 Lanczos scaling on the CPU, then encodes with NVIDIA NVENC. Output is HEVC MP4
-with `hvc1`, faststart and shared V4 finalization. PQ and HLG retain their color signaling in Main 10.
+with `hvc1`, faststart and shared Nova V3.1 finalization. PQ and HLG retain their color signaling in Main 10.
 Use `JERUNG_RESIZE_ENCODER=libx265` for local testing.
 
-## Shared V4 finalization
+## Shared Nova V3.1 finalization
 
-HDR and resize encode once with the HQ1 V4 adaptive bitrate, a half-second GOP
+HDR and resize encode once with the existing adaptive bitrate, half-second GOP
 target and zero B-frames. Resize scales the source-based bitrate estimate by
-the target-to-source pixel ratio. The video encoder follows source
-presentation timestamps, including variable frame timing.
+the target-to-source pixel ratio. Presentation timestamps and A/V sync are checked
+against the source; the Nova patch must preserve the resulting video exactly.
+A validated Nova output can be used as a transform input; duplicate auxiliary tracks
+are not re-encoded. Unsupported or invalid inputs fail without a different patch.
 
-V4 requires exactly one audio track and more than four encoded audio packets.
-The transform copies compatible 48 kHz stereo AAC-LC or converts the audio
-to that format during the video encode. The output contains the video and
-audio tracks. Chapter tracks are omitted.
+## Historical R&D profiles (inactive)
 
-After encoding, the V4 binary patch repacks the MP4 and replaces four AAC
-tail packets with silence. Before publishing, the engine validates sample
-bytes and timing tables, checks the presentation timeline and frame count,
-compares A/V sync at both ends, and decodes the final file with FFmpeg.
-
-## Processing modes
-
-The following legacy profiles do not select the automatic Jerung route. Configure legacy encoding using `JERUNG_ENCODE_MODE`:
-
-- `hq-hevc` (default): H.264 input is encoded to HEVC with libx265 using a closed 30-frame GOP and zero B-frames. HEVC input (SDR or HDR) is stream-copied with packet and decoded-frame verification. Audio is copied in both paths.
-- `remux-first`: preserves the compressed video bitstream using stream-copy/remux. If integrity verification fails, one adaptive x264 fallback is attempted.
-- `adaptive`: deliberately re-encodes every input with libx264. This rebuilds the I/P/B frame decisions and GOP layout using per-input settings.
+The following sections document experimental code retained for future research.
+They are not selectable through the active optimizer or CLI.
 
 ## Adaptive encoding
 
@@ -146,22 +130,17 @@ This does not guarantee bypassing TikTok's server-side transcoding. No such guar
 
 ## HQ1 KilatFrame reconstruction
 
-Run the standard HQ1 engine from the repository root with Node.js 20+, FFmpeg and FFprobe on PATH. FFmpeg must include libx265 for the H.264 input path.
-
-```bash
-npm --prefix video-engine run optimize -- input.mp4 hq1-v0.mp4 --kilatframe V0
-npm --prefix video-engine run optimize -- input.mp4 hq1-v4.mp4 --kilatframe V4
-npm --prefix video-engine test
-```
-
-An explicit `--kilatframe V1` through `V4` enables the experimental patch after the HQ1 core succeeds. Omitting the variant selects automatic routing. HDR and resize always use V4. V1 through V3 are available with the HQ HEVC profile.
+Historical reconstruction notes only. KilatFrame V1–V6 source is retained in
+`src/kilatframe.js` for research, and Nova V2 is retained behind an explicit internal
+Python research argument; neither is exposed through the active optimizer.
+The legacy comparison and encoder helpers remain inactive.
 
 - H.264 uses the existing adaptive HEVC bitrate, a closed GOP of up to 30 frames and zero B-frames. When packet timestamps establish integer CFR, the MP4 track timescale is set to that FPS. Other input timing uses the existing muxer selection.
 - HEVC uses strict stream copy. The engine verifies per-track packet bytes and timestamps, codec configuration, signaled color and Dolby Vision information, and decoded video frames. FFmpeg is explicitly instructed to write Dolby Vision configuration when present. Unsupported or changed input is rejected. This path supports one video track and rejects dual-layer layouts with multiple video tracks.
 
 | Variant | Structure |
 | --- | --- |
-| V0 | Vague Nova V2 (explicit override) |
+| V0 | Historical Nova alias (now V3.1 only) |
 | V1 | Duplicate the visible MOOV in a FREE box of size `MOOV_size + 20` |
 | V2 | Append a 68-byte MDAT containing four 15-byte AAC-LC silence access units. The active sample table still uses the original audio. |
 | V3 | Apply V1 and V2. Position the primary media so its chunk offsets shift by `2 × MOOV_size + 64`. |
@@ -172,7 +151,7 @@ V1–V3 retain the legacy patch layout. V4 uses the two paired 60 FPS KilatFrame
 
 V4 merges the two tracks by exact rational decode time, preserving each track's sample order. It requires a single HEVC video and a single 48 kHz stereo AAC-LC audio track, with more than four packets. Four final AAC packets are replaced by a 15-byte stereo AAC-LC digital-silence packet, and the sample table retains the core's sample count and timing. The second MDAT is 68 bytes. The first FREE contains the MOOV child-box bytes with offsets relative to the primary MDAT payload plus 20 zero bytes; a second empty FREE precedes the primary MDAT. Active offsets are absolute. The engine validates media bounds, sample bytes, timing tables and decoder success before publishing. It rejects unsupported sample tables rather than corrupting the output.
 
-The CLI JSON now includes comparison.fields with original value, processed value, signed delta, percentage change and status for every reported metric. Percent change = 100 * (processed - original) / original; zero/unknown denominators are null. The report includes increased, decreased and changed fields, original and final box layouts, and local decode status. It does not claim TikTok-side verification.
+The historical experimental comparison helper includes comparison.fields with original value, processed value, signed delta, percentage change and status for every reported metric. Percent change = 100 * (processed - original) / original; zero/unknown denominators are null. The report includes increased, decreased and changed fields, original and final box layouts, and local decode status. It does not claim TikTok-side verification.
 
 Reference observations (not fixed output targets): H.264 video chunks 6 -> 256 (+4166.67%), HEVC 47 -> 1019 (+2068.09%), H.264 video bitrate 32,197,886 -> 18,454,216 bps (-42.685%), and total file size 22,319,135 -> 12,878,252 bytes (-42.2995%). HEVC total file size 37,004,633 -> 36,798,572 bytes (-0.5569%). Actual output depends on input and encoder. The observed removal of one H.264 source audio packet is not forced; preserve the remuxed sample count and report it. V4 uses FFmpeg for the existing codec core and local decode verification; the binary repacking itself is Node.js without re-encoding.
 

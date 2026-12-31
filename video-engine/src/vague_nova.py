@@ -121,7 +121,7 @@ def normalize_added(t, movie_clock):
     t=replace(t,b'tkhd',track_duration(get(t,b'tkhd'),movie_duration))
     return t,movie_duration
 
-def rebuild(base, output, source, direct):
+def rebuild(base, output, source, direct, legacy_v2=False):
     raw=base.read_bytes(); ft=get(raw,b'ftyp'); moov=get(raw,b'moov'); children=list(boxes(moov)); tracks=[v for t,v in children if t==b'trak']
     if direct: tracks.append(tracks[1])
     if len(tracks)!=3: raise ValueError('Expected video and two audio tracks')
@@ -134,9 +134,12 @@ def rebuild(base, output, source, direct):
     hidden=[(hidden_anchors[min(i,len(hidden_anchors)-1)],3,i,[sample]) for i,sample in enumerate(original)]
     chunks[1]=[original]
     chunks[2]=[[s] for c in chunks[2] for s in c]
-    if direct:
-        # 48 kHz LC stereo reference: share original packets plus 17 AAC silence units.
-        chunks[2]=[[ (hidden_anchors[min(i,len(hidden_anchors)-1)],x[1]) ] for i,x in enumerate(original)]+[[(len(raw)+j,bytes.fromhex('211004608c1c'))] for j in range(17)]
+    if not legacy_v2:
+        # V3.1 shares 48 kHz LC packets plus exactly 17 silence units.
+        # For 44.1 kHz, only the added shared track is normalized; retain source AAC.
+        if direct:
+            chunks[2]=[[(hidden_anchors[min(i,len(hidden_anchors)-1)],x[1])] for i,x in enumerate(original)]
+        chunks[2] += [[(len(raw)+j,bytes.fromhex('211004608c1c'))] for j in range(17)]
     order=sorted([(c[0][0],i,j,c) for i in (0,2) for j,c in enumerate(chunks[i])]+hidden)
     offsets=[[0]*len(c) for c in chunks]; payload=bytearray(); hidden_bytes=0
     for _,i,j,c in order:
@@ -152,13 +155,13 @@ def rebuild(base, output, source, direct):
     md=get(tracks[1],b'mdia')
     tracks[1]=replace(tracks[1],b'mdia',replace(md,b'mdhd',clock_duration(get(md,b'mdhd'),sum(n*d for n,d in nums(timing[8:],'II')))))
     header=get(moov,b'mvhd')
-    if direct:
-        rows=nums(timing[8:],'II')
+    if not legacy_v2:
+        t=tracks[1] if direct else tracks[2]
+        rows=nums(get(table_of(t),b'stts')[8:],'II')
         total=sum(n*d for n,d in rows)+17*1024
         if rows[-1][1]==1024: rows[-1]=(rows[-1][0]+17,1024)
         else: rows.append((17,1024))
         lengths=[len(x[0][1]) for x in chunks[2]]
-        t=tracks[1]
         st=replace(table_of(t),b'stts',full(rows,'II'))
         st=replace(st,b'stsz',U(0)+U(0)+U(len(lengths))+b''.join(map(U,lengths)))
         # Source grouping metadata may not cover the added samples.
@@ -176,11 +179,12 @@ def rebuild(base, output, source, direct):
     def make(delta):
         off=[[o+delta for o in track] for track in offsets]
         result=[update(tracks[0],off[0],counts[0],new_id=1),update(tracks[1],off[1],counts[1],new_id=4),update(tracks[2],off[2],counts[2],split=split,new_id=2),update(tracks[2],off[2],counts[2],new_id=3)]
-        h=clock_duration(header,movie_duration); h=h[:-4]+U(5)
+        header_duration=int.from_bytes(header[24:32] if header[0]==1 else header[16:20],'big')
+        h=clock_duration(header,max(header_duration,movie_duration)); h=h[:-4]+U(5)
         return pack([(b'mvhd',h)]+[(b'trak',t) for t in result]+[(k,d) for k,d in children if k not in (b'mvhd',b'trak')])
     free=box(b'free',b''); prefix=box(b'ftyp',ft); m=make(0); m=make(len(prefix)+len(m)+8+len(free)+8)
     output.write_bytes(prefix+box(b'moov',m)+free+box(b'mdat',payload))
-    return {'videoChunks':len(chunks[0]),'originalAudioChunks':1,'originalAudioSamples':len(original),'hiddenAudioBytes':hidden_bytes,'sharedAudioChunks':len(chunks[2]),'descriptionSwitchSample':split,'silenceTailSamples':17 if direct else 18}
+    return {'videoChunks':len(chunks[0]),'originalAudioChunks':1,'originalAudioSamples':len(original),'hiddenAudioBytes':hidden_bytes,'sharedAudioChunks':len(chunks[2]),'descriptionSwitchSample':split,'silenceTailSamples':18 if legacy_v2 else 17}
 
 def evidence(file, stream, packet_count, chunks):
     meta=probe(file,'-show_format')['format']
@@ -202,7 +206,7 @@ def source_chunks(file):
     except (ValueError, KeyError, TypeError, struct.error):
         return None
 
-def process(source,output):
+def process(source,output, experimental_v2=False):
     source=Path(source);output=Path(output)
     if source.resolve()==output.resolve() or output.exists(): raise ValueError('Use a new output path')
     before, packets=video(source); meta=probe(source,'-show_streams')['streams']; aud=[s for s in meta if s['codec_type']=='audio']
@@ -216,12 +220,19 @@ def process(source,output):
     try:
         with tempfile.TemporaryDirectory() as tmp:
             base=Path(tmp)/'base.mp4'
-            direct=aud[0].get('sample_rate')=='48000' and aud[0].get('profile')=='LC' and aud[0].get('channel_layout')=='stereo'
+            direct=not experimental_v2 and aud[0].get('sample_rate')=='48000' and aud[0].get('profile')=='LC' and aud[0].get('channel_layout')=='stereo'
             if direct:
-                run('ffmpeg','-v','error','-i',str(source),'-map','0:v:0','-map','0:a:0','-c','copy','-video_track_timescale',str(clock),'-strict','unofficial','-movflags','+faststart',str(base))
+                run('ffmpeg','-v','error','-i',str(source),'-map','0:v:0','-map','0:a:0','-c','copy','-tag:v',before['codec_tag_string'],'-video_track_timescale',str(clock),'-strict','unofficial','-movflags','+faststart',str(base))
             else:
-                run('ffmpeg','-v','error','-i',str(source),'-filter_complex','[0:a:0]aresample=48000,apad=pad_len=18432[a]','-map','0:v:0','-map','0:a:0','-map','[a]','-c:v','copy','-c:a:0','copy','-c:a:1','aac','-b:a:1',str(target_bitrate),'-ar:a:1','48000','-video_track_timescale',str(clock),'-tag:v',before['codec_tag_string'],'-strict','unofficial','-movflags','+faststart',str(base))
-            report=rebuild(base,output,source,direct)
+                run('ffmpeg','-v','error','-i',str(source),'-filter_complex','[0:a:0]aresample=48000,apad=pad_len=18432[a]' if experimental_v2 else '[0:a:0]aresample=48000[a]','-map','0:v:0','-map','0:a:0','-map','[a]','-c:v','copy','-c:a:0','copy','-c:a:1','aac','-b:a:1',str(target_bitrate),'-ar:a:1','48000','-video_track_timescale',str(clock),'-tag:v',before['codec_tag_string'],'-strict','unofficial','-movflags','+faststart',str(base))
+            if direct:
+                expected_shared=[x for _,x in source_audio(source)[0]]
+            else:
+                base_raw=base.read_bytes()
+                normalized_track=[t for k,t in boxes(get(base_raw,b'moov')) if k==b'trak'][2]
+                expected_shared=[sample for chunk in track_info(normalized_track,base_raw) for _,sample in chunk]
+                del base_raw
+            report=rebuild(base,output,source,direct,legacy_v2=experimental_v2)
         after, result=video(output)
         if packets!=result or before.get('extradata_hash')!=after.get('extradata_hash'): raise ValueError('Video packet/timing/configuration mismatch')
         if before.get('side_data_list',[])!=after.get('side_data_list',[]) or any(before.get(k)!=after.get(k) for k in ('color_space','color_transfer','color_primaries','color_range')): raise ValueError('HDR/Dolby Vision signaling mismatch')
@@ -229,14 +240,25 @@ def process(source,output):
         if len(s)!=4 or [a.get('sample_rate') for a in s[2:]]!=['48000','48000']: raise ValueError('Audio layout mismatch')
         a=probe(output,'-select_streams','a:1','-show_packets','-show_data_hash','sha256','-show_entries','packet=pos,size,data_hash,pts,dts,duration')['packets']; b=probe(output,'-select_streams','a:2','-show_packets','-show_data_hash','sha256','-show_entries','packet=pos,size,data_hash,pts,dts,duration')['packets']
         if [{k:v for k,v in x.items() if k!='side_data_list'} for x in a]!=[{k:v for k,v in x.items() if k!='side_data_list'} for x in b]: raise ValueError('Shared audio references mismatch')
-        if direct:
+        if not experimental_v2:
             raw=output.read_bytes()
             shared=[v for k,v in boxes(get(raw,b'moov')) if k==b'trak'][3]
             actual=[x for chunk in track_info(shared,raw) for _,x in chunk]
-            expected=[x for _,x in source_audio(source)[0]]
-            if actual!=expected+[bytes.fromhex('211004608c1c')]*17: raise ValueError('Shared AAC mismatch')
+            if actual!=expected_shared+[bytes.fromhex('211004608c1c')]*17: raise ValueError('Shared AAC mismatch')
+        raw=output.read_bytes()
+        original_track=[v for k,v in boxes(get(raw,b'moov')) if k==b'trak'][1]
+        original_packets, _, original_timing=source_audio(source)
+        if [sample for chunk in track_info(original_track,raw) for _,sample in chunk]!=[sample for _,sample in original_packets] or get(table_of(original_track),b'stts')!=original_timing:
+            raise ValueError('Original AAC preservation mismatch')
+        if any(s[1].get(k)!=aud[0].get(k) for k in ('sample_rate','profile','channels','channel_layout','time_base')):
+            raise ValueError('Original audio configuration changed')
+        def presented_audio(file):
+            return [ {k:v for k,v in p.items() if k!='side_data_list'} for p in probe(file,'-select_streams','a:0','-show_packets','-show_data_hash','sha256','-show_entries','packet=pts,dts,duration,data_hash')['packets']]
+        if presented_audio(source)!=presented_audio(output): raise ValueError('Original audio presentation timing changed')
+        if any(before.get(k)!=after.get(k) for k in ('codec_name','codec_tag_string','profile','width','height','pix_fmt','sample_aspect_ratio','avg_frame_rate')):
+            raise ValueError('Video properties mismatch')
         run('ffmpeg','-v','error','-xerror','-i',str(output),'-map','0:v:0','-map','0:a','-f','null','-')
-        return {'status':'PASS','playback':{'status':'DECODED','decoder':'FFmpeg'},'structuralValidation':'PASS','original':evidence(source,before,len(packets),source_chunks(source)),'output':evidence(output,after,len(result),report['videoChunks']),'formulaVersion':3.1 if direct else 2,'audioTargetBitrate':None if direct else target_bitrate,'videoPackets':len(result),'videoPreserved':True,'sharedAudio':True,'audioTracks':3,'limitations':['Reference PCE sample description is experimental; decoder acceptance is not playback guarantee','All source AAC samples retained; no unconditional synthetic extra packet','Adaptive clock and bitrate are heuristics, not a recovered universal reference formula','TikTok upload untested'],**report}
+        return {'status':'PASS','playback':{'status':'DECODED','decoder':'FFmpeg'},'structuralValidation':'PASS','original':evidence(source,before,len(packets),source_chunks(source)),'output':evidence(output,after,len(result),report['videoChunks']),'formulaVersion':2 if experimental_v2 else 3.1,'sharedAudioNormalized':not direct,'originalAudioPreserved':True,'audioTargetBitrate':None if direct else target_bitrate,'videoPackets':len(result),'videoPreserved':True,'sharedAudio':True,'audioTracks':3,'limitations':['Reference PCE sample description is experimental; decoder acceptance is not playback guarantee','All source AAC samples retained; no unconditional synthetic extra packet','Adaptive clock and bitrate are heuristics, not a recovered universal reference formula','TikTok upload untested'],**report}
     except Exception:
         output.unlink(missing_ok=True); raise
 

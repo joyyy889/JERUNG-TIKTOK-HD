@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { access, mkdir, mkdtemp, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { patchV6, patchKilatFrame, variants, measureKilatFrame } from './kilatframe.js';
+import { patchKilatFrame, measureKilatFrame } from './kilatframe.js';
 import { buildHdrEncoding, validateHdrOutput } from './hdr.js';
 import { buildResizeEncoding, resizeDimensions, validateResizeOutput } from './resize.js';
 
@@ -400,16 +400,31 @@ async function optimizeHevc(input, output, before, referenceMode = false) {
   };
 }
 
+async function finalizeNova(input, output, before) {
+  const worker = fileURLToPath(new URL('./vague_nova.py', import.meta.url));
+  const { stdout } = await run(process.env.PYTHON_PATH || 'python3', [worker, input, output]);
+  const patch = JSON.parse(stdout);
+  if (patch.formulaVersion !== 3.1 || patch.status !== 'PASS' ||
+      patch.playback?.status !== 'DECODED' || !patch.videoPreserved ||
+      !patch.originalAudioPreserved || !patch.sharedAudio || patch.audioTracks !== 3 ||
+      patch.silenceTailSamples !== 17) throw new Error('Nova V3.1 validation failed');
+  const final = await probe(output);
+  const source = primaryVideo(before), target = primaryVideo(final);
+  if (!target || target.codec_name !== source.codec_name || target.width !== source.width ||
+      target.height !== source.height || audioStreams(final).length !== 3 ||
+      !near(parseRate(source.avg_frame_rate), parseRate(target.avg_frame_rate), 0.01)) {
+    throw new Error('Nova V3.1 output stream mismatch');
+  }
+  return { patch, final, integrity: { videoPacketHashesMatch: true, videoTimelineMatch: true,
+    videoConfigMatch: true, videoFrameCount: patch.videoPackets, sharedAudio: true,
+    localDecodePassed: true, tiktokVerification: 'not-tested-for-this-output' } };
+}
+
 export async function optimizeVideo(input, output, { method = 'jerung', resolution, kilatframe: requestedVariant } = {}) {
   if (!['jerung', 'hdr', 'resize'].includes(method)) throw new Error(`Unknown processing method: ${method}`);
-  const automatic = requestedVariant === undefined;
-  let kilatframe = requestedVariant ?? 'V0';
-  if (requestedVariant === null || !variants.includes(kilatframe)) throw new Error('Choose a KilatFrame variant from V0 to V4');
-  if (method === 'jerung' && kilatframe !== 'V0' && ENCODE_MODE !== 'hq-hevc') {
-    throw new Error('KilatFrame requires the HQ HEVC profile');
-  }
-  if (method !== 'jerung' && !['V0', 'V4'].includes(kilatframe)) {
-    throw new Error('HDR and Upscale always use KilatFrame V4');
+  // V0 is a legacy alias for Nova; other experimental variants cannot be routed.
+  if (requestedVariant !== undefined && requestedVariant !== 'V0') {
+    throw new Error('KilatFrame routing disabled; Nova V3.1 is the only active formula');
   }
   const inputPath = path.resolve(input);
   const outputPath = path.resolve(output);
@@ -424,15 +439,6 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
 
   const before = await probe(inputPath);
   if (!primaryVideo(before)) throw new Error('Input contains no video stream');
-  // Use the existing probe. V4 native copy has a stricter audio contract than Nova.
-  if (automatic && method === 'jerung' && primaryVideo(before).codec_name === 'hevc') {
-    const [audio] = audioStreams(before);
-    if (before.streams.length === 2 && audio?.codec_name === 'aac' && audio.profile === 'LC' &&
-        Number(audio.sample_rate) === 48000 && audio.channels === 2 && audio.channel_layout === 'stereo' &&
-        !(Number(audio.nb_frames) <= 4)) {
-      kilatframe = 'V4';
-    }
-  }
   const tempDir = await mkdtemp(path.join(path.dirname(outputPath), '.jerung-'));
   const tempPath = path.join(tempDir, 'output.mp4');
 
@@ -441,8 +447,13 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
       const source = primaryVideo(before);
       const target = method === 'resize' ? resizeDimensions(source, resolution) : undefined;
       const [audio, ...extraAudio] = audioStreams(before);
-      if (!audio || extraAudio.length) {
-        throw new Error('HDR and Upscale V4 require exactly one audio track');
+      // Reprocessing an existing Nova output may discard only its verified duplicate
+      // shared tracks; never discard unrelated source tracks.
+      if (!audio || (extraAudio.length && !(extraAudio.length === 2 &&
+          audio.id === '0x4' && extraAudio[0].id === '0x2' && extraAudio[1].id === '0x3' &&
+          JSON.stringify((await trackPackets(inputPath, extraAudio[0].index)).map(({side_data_list, ...packet}) => packet)) ===
+          JSON.stringify((await trackPackets(inputPath, extraAudio[1].index)).map(({side_data_list, ...packet}) => packet))))) {
+        throw new Error('HDR and Upscale require exactly one original audio track');
       }
       const settings = chooseV4Encoding(source, target);
       const { bitrate, gopFrames } = settings;
@@ -450,7 +461,7 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
         ? buildResizeEncoding(source, target, bitrate, process.env.JERUNG_RESIZE_ENCODER, gopFrames)
         : buildHdrEncoding(source, bitrate, process.env.JERUNG_HDR_ENCODER, gopFrames);
       const copyAudio = audio.codec_name === 'aac' && audio.profile === 'LC' &&
-        Number(audio.sample_rate) === 48000 && audio.channels === 2 && audio.channel_layout === 'stereo';
+        [44100, 48000].includes(Number(audio.sample_rate)) && audio.channels === 2 && audio.channel_layout === 'stereo';
       const audioArgs = copyAudio ? ['-c:a', 'copy'] :
         ['-c:a', 'aac', '-profile:a', 'aac_low', '-ar', '48000', '-ac', '2', '-b:a', '192k'];
       const clock = /^1\/\d+$/.test(source.time_base) ? source.time_base.split('/')[1] : '90000';
@@ -462,162 +473,46 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
         '-movie_timescale', '1000', tempPath
       ]);
       const core = await probe(tempPath);
-      const publishPath = path.join(tempDir, 'kilatframe.mp4');
-      const { patch, integrity, final } = await finalizeV4(inputPath, tempPath, publishPath, before, core,
-        { transformed: true, audioTranscoded: !copyAudio });
-      const properties = validatePreservedProperties(before, final, target);
+      const coreVideo = primaryVideo(core);
+      const sourcePackets = await trackPackets(inputPath, source.index);
+      const corePackets = await trackPackets(tempPath, coreVideo.index);
+      verifyVideoTimeline(sourcePackets, corePackets, 0.0000021, false);
+      const pts = sortedPresentation(corePackets);
+      if (pts.some((time, i) => i > 0 && time === pts[i-1])) throw new Error('Duplicate transformed video timestamp');
+      const coreAudio = audioStreams(core)[0];
+      const syncTolerance = copyAudio ? 0.0021 : 1024 / 48000 + 0.0021;
+      const start = stream => Number(stream.start_time ?? 0);
+      const end = stream => start(stream) + Number(stream.duration);
+      for (const clock of [start, end]) {
+        const drift = (clock(coreAudio) - clock(coreVideo)) - (clock(audio) - clock(source));
+        if (!Number.isFinite(drift) || Math.abs(drift) > syncTolerance) throw new Error('Transformed original A/V sync changed');
+      }
+      const publishPath = path.join(tempDir, 'nova.mp4');
+      const { patch, integrity, final } = await finalizeNova(tempPath, publishPath, core);
+      // Check the intentionally transformed video against its source, not the
+      // padded Nova container duration.
+      const videoTimed = info => ({ ...info, format: { ...info.format, duration: primaryVideo(info).duration ?? info.format.duration } });
+      const properties = validatePreservedProperties(videoTimed(before), videoTimed(core), target);
       const video = primaryVideo(final);
-      if (video.has_b_frames !== 0) throw new Error('V4 transformed output contains B-frames');
+      if (video.has_b_frames !== 0) throw new Error('Transformed output contains B-frames');
       if (target) validateResizeOutput(source, video, pixelFormat);
       else validateHdrOutput(video);
       const outputBytes = (await stat(publishPath)).size;
       await rename(publishPath, outputPath);
-      return { success: true, mode, encoder, bitrate, settings, audioMode: copyAudio ? 'copy' : 'aac-lc',
+      return { success: true, method, mode, encoder, bitrate, settings, audioMode: copyAudio ? 'copy' : 'aac-lc',
         output: outputPath, outputBytes, properties, patch, integrity };
     }
-
-    let fallbackReason;
-    if (automatic && method === 'jerung' && kilatframe === 'V4') {
-      const candidate = path.join(tempDir, 'v6.mp4');
-      try {
-        const patch = await patchV6(inputPath,candidate,audioStreams(before));
-        await run(FFMPEG,['-v','error','-xerror','-i',candidate,'-map','0:a:0','-f','null','-']);
-        const final = await probe(candidate);
-        const integrity = await verifyFinalV4(inputPath,inputPath,candidate,before,before,final,{native:true});
-        const properties = validatePreservedProperties(before,final);
-        const outputBytes = (await stat(candidate)).size;
-        await rename(candidate,outputPath);
-        return {success:true,method,mode:'hq-hevc-native-copy',sourceVideoCodec:'hevc',outputVideoCodec:'hevc',
-          output:outputPath,inputBytes:inputStat.size,outputBytes,properties,patch,integrity};
-      } catch (error) {
-        fallbackReason = 'V6 rejected: ' + error.message.slice(0,300);
-        kilatframe = 'V0';
-      }
-    }
-    if (method === 'jerung' && kilatframe === 'V0') {
-      const worker = fileURLToPath(new URL('./vague_nova.py', import.meta.url));
-      const { stdout } = await run(process.env.PYTHON_PATH || 'python3', [worker, inputPath, tempPath]);
-      const patch = JSON.parse(stdout);
-      const direct = patch.formulaVersion === 3.1;
-      if ((!direct && patch.formulaVersion !== 2) || patch.status !== 'PASS' ||
-          patch.playback?.status !== 'DECODED' || !patch.videoPreserved ||
-          !patch.sharedAudio || patch.audioTracks !== 3 || patch.silenceTailSamples !== (direct ? 17 : 18)) {
-        throw new Error('Nova validation failed');
-      }
-      const final = await probe(tempPath);
-      const source = primaryVideo(before);
-      const target = primaryVideo(final);
-      if (!target || target.codec_name !== source.codec_name ||
-          target.width !== source.width || target.height !== source.height ||
-          audioStreams(final).length !== 3) throw new Error('Vague Nova output stream mismatch');
-      const fps = parseRate(target.avg_frame_rate) ?? parseRate(target.r_frame_rate);
-      const sourceFps = parseRate(source.avg_frame_rate) ?? parseRate(source.r_frame_rate);
-      if (!near(sourceFps, fps, 0.01)) throw new Error('Vague Nova changed video frame rate');
-      const outputBytes = (await stat(tempPath)).size;
-      await rename(tempPath, outputPath);
-      return {
-        success: true, mode: direct ? 'vague-nova-v3.1' : 'vague-nova-v2', fallbackReason, method: 'jerung',
-        output: outputPath, inputBytes: inputStat.size, outputBytes,
-        sourceVideoCodec: source.codec_name, outputVideoCodec: target.codec_name,
-        properties: { width: target.width, height: target.height, fps, duration: duration(final) },
-        patch, integrity: { videoPacketHashesMatch: true, videoTimelineMatch: true,
-          videoConfigMatch: true, sharedAudio: true, localDecodePassed: true,
-          tiktokVerification: 'not-tested-for-this-output' }
-      };
-    }
-
-    if (ENCODE_MODE === 'hq-hevc' || (automatic && kilatframe === 'V4')) {
-      const referenceMode = kilatframe === 'V4';
-      const native = referenceMode && primaryVideo(before).codec_name === 'hevc';
-      const result = native ? {mode:'hq-hevc-native-copy',sourceVideoCodec:'hevc',outputVideoCodec:'hevc',settings:null} :
-        await optimizeHevc(inputPath, tempPath, before, referenceMode);
-      const publishPath = kilatframe === 'V0' ? tempPath : path.join(tempDir, 'kilatframe.mp4');
-      const patchInput = native ? inputPath : tempPath;
-      const patchBefore = native ? before : await probe(tempPath);
-      let patch;
-      let comparison;
-      if (referenceMode) {
-        const finalized = await finalizeV4(inputPath, patchInput, publishPath, before, patchBefore, { native });
-        patch = finalized.patch;
-        result.properties = validatePreservedProperties(before, finalized.final);
-        result.integrity = finalized.integrity;
-        comparison = await referenceComparison(inputPath, publishPath, before, finalized.final,
-          inputStat.size, (await stat(publishPath)).size);
-      } else if (kilatframe !== 'V0') {
-        patch = await patchKilatFrame(patchInput, publishPath, kilatframe, { audio: audioStreams(patchBefore) });
-      }
-      const outputBytes = (await stat(publishPath)).size;
-      await rename(publishPath, outputPath);
-      return { success: true, method, output: outputPath, inputBytes: inputStat.size, outputBytes, ...result, patch,
-        ...(comparison ? { comparison } : {}) };
-    }
-
-    if (ENCODE_MODE === 'adaptive') {
-      const encoded = await encodeAdaptive(inputPath, tempPath, before, inputStat.size);
-      await rename(tempPath, outputPath);
-      return {
-        success: true,
-        mode: 'adaptive-x264-reencode',
-        output: outputPath,
-        ...encoded
-      };
-    }
-
-    // Default compatibility path: preserve original compressed video bitstream.
-    const copyArgs = [
-      '-hide_banner', '-y', '-i', inputPath,
-      '-map', '0:v:0', '-map', '0:a?',
-      '-map_metadata', '0', '-map_chapters', '0',
-      '-c', 'copy', '-movflags', '+faststart', tempPath
-    ];
-    try {
-      await run(FFMPEG, copyArgs);
-      const after = await probe(tempPath);
-      const integrity = await verifyStreamCopy(inputPath, tempPath, before, after);
-      await rename(tempPath, outputPath);
-      return {
-        success: true,
-        mode: 'container-remux-stream-copy',
-        output: outputPath,
-        inputBytes: inputStat.size,
-        outputBytes: (await stat(outputPath)).size,
-        sourceVideoCodec: primaryVideo(before).codec_name,
-        outputVideoCodec: primaryVideo(after).codec_name,
-        properties: validatePreservedProperties(before, after),
-        integrity
-      };
-    } catch (copyError) {
-      await rm(tempPath, { force: true });
-      // A single controlled fallback if stream copy cannot be verified.
-      const settings = chooseAdaptiveEncoding({ ...primaryVideo(before), duration: duration(before) }, inputStat.size);
-      await run(FFMPEG, [
-        '-hide_banner', '-y', '-i', inputPath,
-        '-map', '0:v:0', '-map', '0:a?',
-        '-map_metadata', '0', '-map_chapters', '0',
-        ...buildX264Args(settings),
-        '-pix_fmt', primaryVideo(before).pix_fmt || 'yuv420p',
-        '-fps_mode', 'passthrough',
-        '-c:a', 'copy', '-movflags', '+faststart', tempPath
-      ]);
-      const after = await probe(tempPath);
-      const properties = validatePreservedProperties(before, after);
-      await rename(tempPath, outputPath);
-      return {
-        success: true,
-        mode: 'adaptive-x264-fallback',
-        fallbackReason: copyError.message,
-        output: outputPath,
-        inputBytes: inputStat.size,
-        outputBytes: (await stat(outputPath)).size,
-        settings,
-        properties,
-        integrity: {
-          packetHashesMatch: false,
-          decodedFrameHashesMatch: 'not-applicable-after-re-encode',
-          note: 'Re-encoding changes compressed frames; inspect output quality before publishing.'
-        }
-      };
-    }
+    const { patch, integrity, final } = await finalizeNova(inputPath, tempPath, before);
+    const source = primaryVideo(before);
+    const target = primaryVideo(final);
+    const outputBytes = (await stat(tempPath)).size;
+    await rename(tempPath, outputPath);
+    return { success: true, method, mode: 'vague-nova-v3.1', output: outputPath,
+      inputBytes: inputStat.size, outputBytes, sourceVideoCodec: source.codec_name,
+      outputVideoCodec: target.codec_name,
+      properties: { width: target.width, height: target.height,
+        fps: parseRate(target.avg_frame_rate) ?? parseRate(target.r_frame_rate), duration: duration(final) },
+      patch, integrity };
   } finally {
     await rm(tempDir, { recursive: true, force: true });
   }
