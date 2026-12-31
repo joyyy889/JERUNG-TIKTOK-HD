@@ -32,3 +32,29 @@ export function processingRoute(usage,processVideo) {
     res.end();
   };
 }
+
+// Local routes are available only with a complete authoritative adapter.
+import {validateLocalJob,LocalError} from './local-sessions.mjs';
+const status=e=>e instanceof LocalError?e.status:503;
+export function localAuthorizationRoute(usage,authorizeLocal) {
+ return async(req,res)=>{
+  if(typeof authorizeLocal!=='function')return res.sendStatus(503);
+  try{
+   const a=await usage?.(req.hd.id),{size,method,target,codecMode,format,id}=req.body??{};
+   const job={userId:req.hd.id,size,method,target,codecMode,format,id};
+   const plan=validateLocalJob(job,a);
+   const permit=await authorizeLocal({...job,plan});
+   if(typeof permit?.token!=='string'||!permit.token||!Number.isFinite(permit.expiresAt)||permit.expiresAt<=Date.now())return res.sendStatus(403);
+   res.json({token:permit.token,expiresAt:permit.expiresAt});
+  }catch(e){return res.sendStatus(status(e))}
+ };
+}
+export function localSettlementRoute(settleLocal){
+ return async(req,res)=>{
+  if(typeof settleLocal!=='function')return res.sendStatus(503);
+  const {id,token,outcome}=req.body??{};
+  if(typeof id!=='string'||typeof token!=='string'||!['success','failed','cancelled'].includes(outcome))return res.sendStatus(400);
+  try{const result=await settleLocal({userId:req.hd.id,id,token,outcome});if(result?.state!==outcome)return res.sendStatus(409);res.json(result)}
+  catch(e){res.sendStatus(status(e))}
+ };
+}

@@ -1,5 +1,5 @@
 import {checker} from './checker.mjs';
-import {processingRoute} from './processing.mjs';
+import {processingRoute,localAuthorizationRoute,localSettlementRoute} from './processing.mjs';
 import express from 'express';
 import sharp from 'sharp';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -22,7 +22,7 @@ async function image(value, size) {
   } catch { invalid(); }
 }
 
-export function mountHD(app, {pool, publicOrigin, authenticate, usage, monitor, defaultReferral, googleLogin, processVideo}) {
+export function mountHD(app, {pool, publicOrigin, authenticate, usage, monitor, defaultReferral, googleLogin, processVideo, authorizeLocal, settleLocal}) {
   const api = express.Router();
   const origin = new URL(publicOrigin).origin;
   const query = async (sql, args=[]) => (await pool.execute(sql,args))[0];
@@ -65,6 +65,7 @@ export function mountHD(app, {pool, publicOrigin, authenticate, usage, monitor, 
     if (!google(req.hd)) return res.json({login:googleLogin || null});
     const data = await usage?.(req.hd.id);
     const result = {email:req.hd.email, now:Date.now(),processing:typeof processVideo==='function'};
+    if(localConfigured){result.localProcessing=true;result.processing=true;}
     if (data && ['trial','monthly','lifetime'].includes(data.plan)) {
       const {plan,remaining,resetAt,processed,expiresAt} = data;
       if (plan === 'trial' && Number.isInteger(remaining) && remaining >= 0 && remaining <= 3 &&
@@ -80,6 +81,9 @@ export function mountHD(app, {pool, publicOrigin, authenticate, usage, monitor, 
   const parse = express.json({limit:'6mb'});
   const customer = (req,res,next) => google(req.hd) ? next() : res.sendStatus(401);
   api.post('/process',customer,processingRoute(usage,processVideo));
+  const localConfigured=typeof authorizeLocal==='function'&&typeof settleLocal==='function'&&typeof usage==='function';
+  api.post('/local-authorize',customer,express.json({limit:'4kb'}),localAuthorizationRoute(usage,localConfigured?authorizeLocal:undefined));
+  api.post('/local-settle',customer,express.json({limit:'4kb'}),localSettlementRoute(localConfigured?settleLocal:undefined));
   function ref(req) {
     const code = req.query.ref ?? defaultReferral;
     if (typeof code !== 'string' || !/^[a-f0-9]{32}$/.test(code)) invalid();

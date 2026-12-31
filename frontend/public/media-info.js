@@ -7,7 +7,7 @@ function parseMovieMetadata(bytes) {
  const u64=p=>{const x=d.getBigUint64(p);return x<=BigInt(Number.MAX_SAFE_INTEGER)?Number(x):0};
  function boxes(start,end){const out=[];for(let p=start;p+8<=end&&out.length<100000;){let sz=u32(p),head=8,type=str(p+4);if(sz===1){if(p+16>end)break;sz=u64(p+8);head=16}else if(sz===0)sz=end-p;if(sz<head||p+sz>end)break;out.push({type,start:p+head,end:p+sz});p+=sz}return out}
  const child=(b,type)=>b&&boxes(b.start,b.end).find(x=>x.type===type);
- const info={videoCodec:null,fps:null,range:null,audio:null};
+ const info={videoCodec:null,fps:null,range:null,audio:null,videoBitrate:null,width:null,height:null,videoDuration:null};
  const movie={start:0,end:n};let video=false,audio=false;
  for(const track of boxes(movie.start,movie.end).filter(x=>x.type==='trak')){
    const mdia=child(track,'mdia'),handler=child(mdia,'hdlr'),mdhd=child(mdia,'mdhd'),stbl=child(child(mdia,'minf'),'stbl');
@@ -20,6 +20,7 @@ function parseMovieMetadata(bytes) {
    if(kind==='soun'){info.audio=entry?(codecNames[entry.type]||entry.type):null;continue}
    if(entry){
      info.videoCodec=codecNames[entry.type]||entry.type;
+     if(entry.start+28<=entry.end){info.width=d.getUint16(entry.start+24)||null;info.height=d.getUint16(entry.start+26)||null;}
      const ext=entry.start+78<=entry.end?boxes(entry.start+78,entry.end):[];
      const colr=ext.find(x=>x.type==='colr');
      if(['dvh1','dvhe'].includes(entry.type)||ext.some(x=>['dvcC','dvvC','dvwC'].includes(x.type)))info.range='HDR';
@@ -37,6 +38,16 @@ function parseMovieMetadata(bytes) {
        let frames=0,ticks=0;for(let i=0;i<count;i++){const pos=stts.start+8+i*8,c=u32(pos);frames+=c;ticks+=c*u32(pos+4)}
        const rate=ticks?frames*scale/ticks:0;
        if(Number.isFinite(rate)&&rate>0&&rate<1000)info.fps=Number(rate.toFixed(2));
+       if(scale>0&&ticks>0)info.videoDuration=ticks/scale;
+       const stsz=child(stbl,'stsz');
+       if(stsz&&stsz.start+12<=stsz.end&&info.videoDuration){
+         const uniform=u32(stsz.start+4), samples=u32(stsz.start+8);
+         if(samples===frames && (uniform || (samples<=1000000&&stsz.start+12+samples*4<=stsz.end))){
+           let bytes=uniform*samples;
+           if(!uniform)for(let j=0;j<samples;j++)bytes+=u32(stsz.start+12+j*4);
+           if(Number.isSafeInteger(bytes)&&bytes>0)info.videoBitrate=8*bytes/info.videoDuration;
+         }
+       }
      }
    }
  }
@@ -61,7 +72,7 @@ async function readVideoMetadata(file){
    }
    p+=size;
  }
- return {videoCodec:null,fps:null,range:null,audio:null};
+ return {videoCodec:null,fps:null,range:null,audio:null,videoBitrate:null,width:null,height:null,videoDuration:null};
 }
 function renderMediaDetails(){
  const el=$('mediaDetails');if(!el||!file)return;
@@ -76,6 +87,7 @@ function renderMediaDetails(){
    :tr('Audio not confirmed, the system will check during processing.','Audio belum dapat detect, system akan check masa processing.');
  el.hidden=false;
  el.innerHTML=`<div class="media-terminal" role="status"><p><span class="terminal-prompt" aria-hidden="true">&gt;</span> <span class="terminal-message">${esc(range)}</span></p><p><span class="terminal-prompt" aria-hidden="true">&gt;</span> <span class="terminal-message">${esc(audio)}</span></p></div>`;
+ updateCodecControls();
 }
 function updateUpgradeHint(rejectedSize){
  const el=$('upgradeHint');if(!el)return;
@@ -88,4 +100,35 @@ function updateUpgradeHint(rejectedSize){
  const show=exhausted||el.dataset.oversized==='1'||(!trial&&usage?.plan==='monthly'&&usage.expiresAt<=Date.now()+clockOffset);
  el.hidden=!show;
  if(show)el.innerHTML=`<button type="button" data-jump="tt-packages">${tr('View available packages','Lihat pakej tersedia')}</button>`;
+}
+
+// Match the worker's bitrate-density advisory. This never selects a mode.
+function bitrateAdvice(m){
+ if(m?.videoCodec!=='AVC / H.264'||m.range==='HDR'||![m.width,m.height,m.fps,m.videoBitrate].every(n=>Number.isFinite(n)&&n>0))return null;
+ const pixels=m.width*m.height*m.fps, density=m.videoBitrate/pixels, target=m.fps>=50?.095:.12;
+ const estimate=Math.max(250000,pixels*target);
+ return {recommend:density>target*1.65,videoMbps:m.videoBitrate/1000000,estimatedSavingsMB:Number.isFinite(m.videoDuration)?Math.max(0,(m.videoBitrate-estimate)*m.videoDuration/8000000):null};
+}
+function updateCodecControls(){
+ const panel=$('codecModePanel');if(!panel)return;
+ const local=localEnabled();
+ panel.hidden=!local||method!=='jerung';
+ if(!local){codecMode='original';return}
+ const enabled=localCaps()?.optimized===true;
+ for(const radio of panel.querySelectorAll('input')){
+   radio.disabled=auditBusy()||(radio.value==='optimized'&&!enabled);
+   radio.checked=radio.value===codecMode;
+ }
+ const status=$('codecModeStatus');
+ if(local&&localCaps()&&!enabled)status.textContent=tr('🔒 Not supported on this device','🔒 Tidak disokong pada peranti ini');
+ else if(!enabled)status.textContent='';
+ else if(codecMode==='optimized')status.textContent=tr('AVC is re-encoded to HEVC (lossy). HEVC is copied. HDR AVC must use Original.','AVC dikod semula ke HEVC (lossy). HEVC disalin. AVC HDR mesti guna Original.');
+ else status.textContent=tr('Keep the original video codec and packets.','Kekalkan codec dan paket video asal.');
+ const advice=$('bitrateAdvice');
+ const m=bitrateAdvice(mediaInfo);
+ advice.hidden=!m?.recommend||!file||method!=='jerung';
+ if(!enabled)advice.hidden=true;
+ if(!advice.hidden)advice.textContent=tr(
+   'High AVC bitrate ('+m.videoMbps.toFixed(1)+' Mbps). Optimized may reduce video data by ~'+(m.estimatedSavingsMB?.toFixed(1)??'—')+' MB; final file size and quality vary.',
+   'Bitrate AVC tinggi ('+m.videoMbps.toFixed(1)+' Mbps). Optimized mungkin kurangkan data video ~'+(m.estimatedSavingsMB?.toFixed(1)??'—')+' MB; saiz akhir dan kualiti berbeza.');
 }

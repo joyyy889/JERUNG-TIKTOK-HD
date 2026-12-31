@@ -8,9 +8,9 @@ const {once}=require('node:events');
 const {chromium,webkit}=require('playwright');
 const browserFixtures=require('../fixtures/browser-user-agents.json');
 const fixtureUA=name=>browserFixtures.find(f=>f.name===name).ua;
-const root=resolve(__dirname,'../public');
+const root=resolve(__dirname,'../dist');
 const sample=resolve(root,'assets/before.mp4');
-const media={'html':'text/html','js':'text/javascript','css':'text/css','jpg':'image/jpeg','mp4':'video/mp4','mp3':'audio/mpeg'};
+const media={'html':'text/html','js':'text/javascript','mjs':'text/javascript','css':'text/css','jpg':'image/jpeg','mp4':'video/mp4','mp3':'audio/mpeg'};
 const browserName=process.env.OCEAN_BROWSER||'chromium';
 let sseEnabled=false,sseFixture=null;
 const sseClients=new Set();
@@ -35,7 +35,7 @@ async function run(){
  const origin='http://127.0.0.1:'+server.address().port;
  const browser=await (browserName==='webkit'?webkit:chromium).launch(browserName==='chromium'&&process.env.OCEAN_CHROMIUM?{executablePath:process.env.OCEAN_CHROMIUM,args:['--no-sandbox']}:{});
  try {
- const calls=[];const reviewToken='A'.repeat(43)+'.'+'b'.repeat(64);let reviewOpened=0,reviewSubmitted=0;let wsRatingFixture=null;let wsMonitorFixture=null;let account={login:'/auth/google'},fail=false;
+ const calls=[];const reviewToken='A'.repeat(43)+'.'+'b'.repeat(64);let reviewOpened=0,reviewSubmitted=0;let wsRatingFixture=null;let wsMonitorFixture=null;let account={login:'/auth/google'},fail=false,allowLocal=false,settleFailures=0;const settlements=[];
  const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
  const page=await context.newPage();const errors=[];page.on('pageerror',err=>{errors.push(err.message);console.error('Browser pageerror at '+page.url()+': '+err.message);});
  await page.route('**/*',async route=>{
@@ -50,6 +50,8 @@ async function run(){
      case '/api/hd/monitor/ws':return json(wsMonitorFixture??{online:false,bots:{trial:'online',lifetime:'offline'},processing:2,today:7,total:45,todayComplete:false});
      case '/api/hd/monitor/tt':return json({online:true,processing:2,today:7,total:45});
      case '/api/hd/checker':return json({username:'test',stats:{views:10,likes:1,comments:1,shares:1,saves:1,engagement:30},technical:null});
+     case '/api/hd/local-authorize':return allowLocal?json({token:'test-permit',expiresAt:Date.now()+60000}):json({},403);
+     case '/api/hd/local-settle':{const body=route.request().postDataJSON();settlements.push(body);if(settleFailures>0){settleFailures--;return json({},503)}return json({state:body.outcome,replayed:false})}
      case '/api/hd/process':return route.fulfill({status:200,contentType:'application/x-ndjson',body:fail?'{"error":true}\n':'{"percent":42}\n{"download":"/download/fixture"}\n'});
      case '/api/hd/recipient':return json({recipient:'Test recipient',whatsapp:'60000000000',qr:'/assets/logo.jpg',revision:1,referral:'fixture'});
      case '/api/ws/reviews/me':
@@ -275,6 +277,9 @@ async function run(){
  assert.equal(await page.locator('#target option[value="2160p"]').evaluate(option=>option.disabled),true,'4K option must be disabled on Trial');
  await page.locator('#videoFile').setInputFiles(sample);
  await page.locator('#fileMetadata').filter({hasText:'Video Codec'}).waitFor();
+ assert.ok(await page.locator('#codecModePanel').isHidden(),'local-only codec UI must be hidden while feature flag is off');
+ assert.equal(await page.locator('[data-action="method:hdr"]').isDisabled(),false);
+ assert.ok(!calls.some(r=>r[0].startsWith('/api/hd/local-')));
  await page.locator('[data-action="startJob"]:enabled').waitFor();
  await click('[data-action="startJob"]');
  await page.locator('#jobOutput a[href$="/download/fixture"]').waitFor();
@@ -501,6 +506,41 @@ async function run(){
    await click('#language');
  }
  console.log(browserName+': passed global TikTok and generic WebView warning, real UA fixtures, standalone exclusions, maintenance, checker deep link, languages, clipboard, reduced motion and responsive checks');
+ await page.goto(origin+'/');await page.setViewportSize({width:390,height:844});await click('[data-action="go:tt"]');
+ // The real worker must load and reject malformed input on both browser engines.
+ const local=await page.evaluate(()=>new Promise((resolve,reject)=>{const worker=new Worker('/client-engine/worker.mjs',{type:'module'});const timer=setTimeout(()=>{worker.terminate();reject(Error('worker timeout'))},10000);worker.onerror=()=>{clearTimeout(timer);worker.terminate();reject(Error('worker load failed'))};worker.onmessage=e=>{clearTimeout(timer);worker.terminate();resolve(e.data)};worker.postMessage({type:'inspect',file:new Blob(['invalid'])})}));
+ assert.equal(local.type,'capabilities');assert.equal(local.capabilities.original,false);assert.equal(local.capabilities.hdr,false);assert.deepEqual(local.capabilities.resolutions,[]);
+ // Simulated capability result: unsupported methods lock, no upload fallback.
+ account={email:'test@example.invalid',now:Date.now(),processing:true,localProcessing:true,usage:{plan:'trial',remaining:3,resetAt:null}};
+ await page.addInitScript(()=>{const NativeWorker=window.Worker;window.Worker=class extends NativeWorker{postMessage(data,...rest){if(data.type==='inspect'){setTimeout(()=>this.onmessage?.({data:{type:'capabilities',capabilities:{original:true,optimized:false,hdr:false,resolutions:['720p']}}}),0);return}super.postMessage(data,...rest)}}});
+ await page.reload();await click('[data-action="go:tt"]');await waitText('#usage','3/3');await page.locator('#videoFile').setInputFiles(sample);
+ await page.locator('[data-action="startJob"]:enabled').waitFor();
+ assert.equal(await page.locator('[data-action="method:hdr"]').isDisabled(),true);
+ assert.equal(await page.locator('input[value="optimized"]').isDisabled(),true);
+ // Late preview metadata must not undo the local capability lock.
+ await page.evaluate(()=>renderMediaDetails());
+ assert.equal(await page.locator('input[value="optimized"]').isDisabled(),true);
+ await click('[data-action="method:resolution"]');
+ assert.equal(await page.locator('#target option[value="1080p"]').evaluate(x=>x.disabled),true);
+ assert.equal(await page.locator('#target').inputValue(),'720p');
+ const prior=calls.filter(r=>r[0]==='/api/hd/process').length;
+ await click('[data-action="startJob"]');await waitText('#jobPanel','Processing Failed');
+ assert.ok(calls.some(r=>r[0]==='/api/hd/local-authorize'));
+ assert.equal(calls.filter(r=>r[0]==='/api/hd/process').length,prior,'no upload fallback');
+ // Simulated successful validated worker output: server acknowledgement is
+ // required before exposing the Blob download (no actual media upload).
+ allowLocal=true;settleFailures=3;
+ await page.addInitScript(()=>{const NativeWorker=window.Worker;window.Worker=class extends NativeWorker{postMessage(data,...rest){if(data.type==='process'){setTimeout(()=>this.onmessage?.({data:{type:'done',output:new Blob(['validated-fixture'],{type:'video/mp4'})}}),0);return}super.postMessage(data,...rest)}}});
+ await page.reload();await click('[data-action="go:tt"]');await waitText('#usage','3/3');
+ await page.locator('#videoFile').setInputFiles(sample);await page.locator('[data-action="startJob"]:enabled').waitFor();
+ const authBefore=calls.filter(r=>r[0]==='/api/hd/local-authorize').length;
+ await click('[data-action="startJob"]');await waitText('#jobPanel','Usage confirmation pending');
+ assert.equal(await page.locator('#jobOutput a').count(),0);
+ await click('[data-action="retryJob"]');await page.locator('#jobOutput a[href^="blob:"]').waitFor();
+ assert.equal(settlements.length,4);assert.ok(settlements.every(x=>x.outcome==='success'&&x.token==='test-permit'&&x.id===settlements[0].id));
+ assert.equal(calls.filter(r=>r[0]==='/api/hd/local-authorize').length,authBefore+1);
+ assert.equal(calls.filter(r=>r[0]==='/api/hd/process').length,prior);
+
  assert.deepEqual(errors,[]);
  console.log(browserName+': passed responsive layout, reduced motion, navigation, live API wiring, packages, tutorial, metadata, processing success/retry/download, guide, checkout and checker smoke tests');
  }finally{await browser.close();server.close()}
