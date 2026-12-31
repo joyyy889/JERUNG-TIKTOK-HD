@@ -411,6 +411,41 @@ async function run(){
    await noOverflow();
  }
  assert.equal(reviewSubmitted,2);
+ // Client-engine staging flow (maintenance is still mocked OFF).
+ await page.goto(origin+'/');await page.setViewportSize({width:390,height:844});await click('[data-action="go:tt"]');
+ // The real worker must load and reject malformed input on both browser engines.
+ const local=await page.evaluate(()=>new Promise((resolve,reject)=>{const worker=new Worker('/client-engine/worker.mjs',{type:'module'});const timer=setTimeout(()=>{worker.terminate();reject(Error('worker timeout'))},10000);worker.onerror=()=>{clearTimeout(timer);worker.terminate();reject(Error('worker load failed'))};worker.onmessage=e=>{clearTimeout(timer);worker.terminate();resolve(e.data)};worker.postMessage({type:'inspect',file:new Blob(['invalid'])})}));
+ assert.equal(local.type,'capabilities');assert.equal(local.capabilities.original,false);assert.equal(local.capabilities.hdr,false);assert.deepEqual(local.capabilities.resolutions,[]);
+ // Simulated capability result: unsupported methods lock, no upload fallback.
+ account={email:'test@example.invalid',now:Date.now(),processing:true,localProcessing:true,usage:{plan:'trial',remaining:3,resetAt:null}};
+ await page.addInitScript(()=>{const NativeWorker=window.Worker;window.Worker=class extends NativeWorker{postMessage(data,...rest){if(data.type==='inspect'){setTimeout(()=>this.onmessage?.({data:{type:'capabilities',capabilities:{original:true,optimized:false,hdr:false,resolutions:['720p']}}}),0);return}super.postMessage(data,...rest)}}});
+ await page.reload();await click('[data-action="go:tt"]');await waitText('#usage','3/3');await page.locator('#videoFile').setInputFiles(sample);
+ await page.locator('[data-action="startJob"]:enabled').waitFor();
+ assert.equal(await page.locator('[data-action="method:hdr"]').isDisabled(),true);
+ assert.equal(await page.locator('input[value="optimized"]').isDisabled(),true);
+ // Late preview metadata must not undo the local capability lock.
+ await page.evaluate(()=>renderMediaDetails());
+ assert.equal(await page.locator('input[value="optimized"]').isDisabled(),true);
+ await click('[data-action="method:resolution"]');
+ assert.equal(await page.locator('#target option[value="1080p"]').evaluate(x=>x.disabled),true);
+ assert.equal(await page.locator('#target').inputValue(),'720p');
+ const prior=calls.filter(r=>r[0]==='/api/hd/process').length;
+ await click('[data-action="startJob"]');await waitText('#jobPanel','Processing Failed');
+ assert.ok(calls.some(r=>r[0]==='/api/hd/local-authorize'));
+ assert.equal(calls.filter(r=>r[0]==='/api/hd/process').length,prior,'no upload fallback');
+ // Simulated successful validated worker output: server acknowledgement is
+ // required before exposing the Blob download (no actual media upload).
+ allowLocal=true;settleFailures=3;
+ await page.addInitScript(()=>{const NativeWorker=window.Worker;window.Worker=class extends NativeWorker{postMessage(data,...rest){if(data.type==='process'){setTimeout(()=>this.onmessage?.({data:{type:'done',output:new Blob(['validated-fixture'],{type:'video/mp4'})}}),0);return}super.postMessage(data,...rest)}}});
+ await page.reload();await click('[data-action="go:tt"]');await waitText('#usage','3/3');
+ await page.locator('#videoFile').setInputFiles(sample);await page.locator('[data-action="startJob"]:enabled').waitFor();
+ const authBefore=calls.filter(r=>r[0]==='/api/hd/local-authorize').length;
+ await click('[data-action="startJob"]');await waitText('#jobPanel','Usage confirmation pending');
+ assert.equal(await page.locator('#jobOutput a').count(),0);
+ await click('[data-action="retryJob"]');await page.locator('#jobOutput a[href^="blob:"]').waitFor();
+ assert.equal(settlements.length,4);assert.ok(settlements.every(x=>x.outcome==='success'&&x.token==='test-permit'&&x.id===settlements[0].id));
+ assert.equal(calls.filter(r=>r[0]==='/api/hd/local-authorize').length,authBefore+1);
+ assert.equal(calls.filter(r=>r[0]==='/api/hd/process').length,prior);
  // Verify the actual notice, not a mock of its HTML or styling.
  await page.goto(origin+'/');
  assert.equal(await page.locator('.smart-browser-notice').count(),0,'regular browsers must not see the warning');
@@ -506,40 +541,6 @@ async function run(){
    await click('#language');
  }
  console.log(browserName+': passed global TikTok and generic WebView warning, real UA fixtures, standalone exclusions, maintenance, checker deep link, languages, clipboard, reduced motion and responsive checks');
- await page.goto(origin+'/');await page.setViewportSize({width:390,height:844});await click('[data-action="go:tt"]');
- // The real worker must load and reject malformed input on both browser engines.
- const local=await page.evaluate(()=>new Promise((resolve,reject)=>{const worker=new Worker('/client-engine/worker.mjs',{type:'module'});const timer=setTimeout(()=>{worker.terminate();reject(Error('worker timeout'))},10000);worker.onerror=()=>{clearTimeout(timer);worker.terminate();reject(Error('worker load failed'))};worker.onmessage=e=>{clearTimeout(timer);worker.terminate();resolve(e.data)};worker.postMessage({type:'inspect',file:new Blob(['invalid'])})}));
- assert.equal(local.type,'capabilities');assert.equal(local.capabilities.original,false);assert.equal(local.capabilities.hdr,false);assert.deepEqual(local.capabilities.resolutions,[]);
- // Simulated capability result: unsupported methods lock, no upload fallback.
- account={email:'test@example.invalid',now:Date.now(),processing:true,localProcessing:true,usage:{plan:'trial',remaining:3,resetAt:null}};
- await page.addInitScript(()=>{const NativeWorker=window.Worker;window.Worker=class extends NativeWorker{postMessage(data,...rest){if(data.type==='inspect'){setTimeout(()=>this.onmessage?.({data:{type:'capabilities',capabilities:{original:true,optimized:false,hdr:false,resolutions:['720p']}}}),0);return}super.postMessage(data,...rest)}}});
- await page.reload();await click('[data-action="go:tt"]');await waitText('#usage','3/3');await page.locator('#videoFile').setInputFiles(sample);
- await page.locator('[data-action="startJob"]:enabled').waitFor();
- assert.equal(await page.locator('[data-action="method:hdr"]').isDisabled(),true);
- assert.equal(await page.locator('input[value="optimized"]').isDisabled(),true);
- // Late preview metadata must not undo the local capability lock.
- await page.evaluate(()=>renderMediaDetails());
- assert.equal(await page.locator('input[value="optimized"]').isDisabled(),true);
- await click('[data-action="method:resolution"]');
- assert.equal(await page.locator('#target option[value="1080p"]').evaluate(x=>x.disabled),true);
- assert.equal(await page.locator('#target').inputValue(),'720p');
- const prior=calls.filter(r=>r[0]==='/api/hd/process').length;
- await click('[data-action="startJob"]');await waitText('#jobPanel','Processing Failed');
- assert.ok(calls.some(r=>r[0]==='/api/hd/local-authorize'));
- assert.equal(calls.filter(r=>r[0]==='/api/hd/process').length,prior,'no upload fallback');
- // Simulated successful validated worker output: server acknowledgement is
- // required before exposing the Blob download (no actual media upload).
- allowLocal=true;settleFailures=3;
- await page.addInitScript(()=>{const NativeWorker=window.Worker;window.Worker=class extends NativeWorker{postMessage(data,...rest){if(data.type==='process'){setTimeout(()=>this.onmessage?.({data:{type:'done',output:new Blob(['validated-fixture'],{type:'video/mp4'})}}),0);return}super.postMessage(data,...rest)}}});
- await page.reload();await click('[data-action="go:tt"]');await waitText('#usage','3/3');
- await page.locator('#videoFile').setInputFiles(sample);await page.locator('[data-action="startJob"]:enabled').waitFor();
- const authBefore=calls.filter(r=>r[0]==='/api/hd/local-authorize').length;
- await click('[data-action="startJob"]');await waitText('#jobPanel','Usage confirmation pending');
- assert.equal(await page.locator('#jobOutput a').count(),0);
- await click('[data-action="retryJob"]');await page.locator('#jobOutput a[href^="blob:"]').waitFor();
- assert.equal(settlements.length,4);assert.ok(settlements.every(x=>x.outcome==='success'&&x.token==='test-permit'&&x.id===settlements[0].id));
- assert.equal(calls.filter(r=>r[0]==='/api/hd/local-authorize').length,authBefore+1);
- assert.equal(calls.filter(r=>r[0]==='/api/hd/process').length,prior);
 
  assert.deepEqual(errors,[]);
  console.log(browserName+': passed responsive layout, reduced motion, navigation, live API wiring, packages, tutorial, metadata, processing success/retry/download, guide, checkout and checker smoke tests');
