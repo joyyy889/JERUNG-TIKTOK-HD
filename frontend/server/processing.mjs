@@ -35,25 +35,28 @@ export function processingRoute(usage,processVideo) {
   };
 }
 
-// The host MUST implement an atomic entitlement/quota reservation (including
-// trial concurrency and expiration). Client claims never authorize a job.
-// No adapter = no local processing, and no change to existing server routes.
+// Local routes are available only with a complete authoritative adapter.
+import {validateLocalJob,LocalError} from './local-sessions.mjs';
+const status=e=>e instanceof LocalError?e.status:503;
 export function localAuthorizationRoute(usage,authorizeLocal) {
  return async(req,res)=>{
   if(typeof authorizeLocal!=='function')return res.sendStatus(503);
-  const a=await usage?.(req.hd.id),limits={trial:50,monthly:300,lifetime:1000};
-  if(!Object.hasOwn(limits,a?.plan)||(a.plan==='trial'&&!(a.remaining>0))||(a.plan==='monthly'&&!(a.expiresAt>Date.now())))return res.sendStatus(403);
-  const {size,method,target,codecMode,format,id}=req.body??{};
-  if(!Number.isSafeInteger(size)||size<=0||size>limits[a.plan]*1000000)return res.sendStatus(413);
-  if(typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id)||!['mp4','mov'].includes(format)||!['jerung','resolution'].includes(method)||
-     !['720p','1080p','1440p','2160p'].includes(target)||!['original','optimized'].includes(codecMode)||
-     (method==='resolution'&&codecMode!=='original')||(a.plan==='trial'&&method==='resolution'&&['1440p','2160p'].includes(target)))return res.sendStatus(400);
   try{
-   // Host verifies subscription again under lock and reserves/debits the job.
-   // It MUST reject a reused id and unauthenticated/expired usage.
-   const permit=await authorizeLocal({userId:req.hd.id,plan:a.plan,id,size,method,target,codecMode,format});
+   const a=await usage?.(req.hd.id),{size,method,target,codecMode,format,id}=req.body??{};
+   const job={userId:req.hd.id,size,method,target,codecMode,format,id};
+   const plan=validateLocalJob(job,a);
+   const permit=await authorizeLocal({...job,plan});
    if(typeof permit?.token!=='string'||!permit.token||!Number.isFinite(permit.expiresAt)||permit.expiresAt<=Date.now())return res.sendStatus(403);
    res.json({token:permit.token,expiresAt:permit.expiresAt});
-  }catch{return res.sendStatus(503)}
+  }catch(e){return res.sendStatus(status(e))}
+ };
+}
+export function localSettlementRoute(settleLocal){
+ return async(req,res)=>{
+  if(typeof settleLocal!=='function')return res.sendStatus(503);
+  const {id,token,outcome}=req.body??{};
+  if(typeof id!=='string'||typeof token!=='string'||!['success','failed','cancelled'].includes(outcome))return res.sendStatus(400);
+  try{const result=await settleLocal({userId:req.hd.id,id,token,outcome});if(result?.state!==outcome)return res.sendStatus(409);res.json(result)}
+  catch(e){res.sendStatus(status(e))}
  };
 }

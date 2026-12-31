@@ -83,6 +83,7 @@ export async function buildNova(file:Blob,writer:Writer,{auxiliary,signal,onProg
  const m=await readMovie(file),[v,a]=m.tracks;const original=a.samples;
  if(a.scale===44100&&!auxiliary)throw Error('44.1 kHz auxiliary normalization required');
  if(a.scale===48000&&auxiliary)throw Error('Unexpected auxiliary encoding');
+ if(auxiliary&&(auxiliary.entry.type!=='mp4a'||auxiliary.timing.reduce((n,r)=>n+r[0],0)!==auxiliary.samples.length||auxiliary.timing.some(r=>!Number.isInteger(r[0])||r[0]<=0||!Number.isInteger(r[1])||r[1]<=0)||Math.abs(auxiliary.timing.reduce((n,r)=>n+r[0]*r[1],0)-a.timing.reduce((n,r)=>n+r[0]*r[1],0)*48000/44100)>3072))throw Error('Invalid auxiliary AAC timing');
  const shared=(auxiliary?.samples??original).slice();
  for(let i=0;i<17;i++)shared.push({offset:file.size+i,size:TAIL.length,blob:new Blob([TAIL]),desc:1});
  if(shared.length>MAX_SAMPLES)throw Error('Sample limit exceeded');
@@ -109,6 +110,8 @@ export async function validateNova(source:Blob,output:Blob,auxiliary?:Auxiliary,
  const before=await readMovie(source),after=await readMovie(output,true);const [v,a]=before.tracks,[ov,oa,s1,s2]=after.tracks;
  for(const [x,y] of [[v,ov],[a,oa]]){const header=get(x.body,'tkhd').slice(),other=get(y.body,'tkhd').slice();header[3]|=3;header.set(other.subarray(other[0]?20:12,other[0]?24:16),header[0]?20:12);if(!equal(header,other)||!equal(omit(x.body,'tkhd','mdia'),omit(y.body,'tkhd','mdia'))||!equal(omit(get(x.body,'mdia'),'minf'),omit(get(y.body,'mdia'),'minf')))throw Error('Original track metadata changed');if(!equal(omit(x.table,'stco','co64','stsc'),omit(y.table,'stco','co64','stsc')))throw Error('Original timing/configuration changed');await equalSamples(x.samples,y.samples,signal)}
  if(s1.scale!==48000||s2.scale!==48000||!equal(omit(s1.table,'stsd','stsc'),omit(s2.table,'stsd','stsc'))||!equal(s1.entry[0].data,s2.entry[0].data)||s2.samples.some(s=>s.desc!==1)||s1.samples.some((s,i)=>s.offset!==s2.samples[i].offset)||s1.samples.length!==(auxiliary?.samples??a.samples).length+17)throw Error('Invalid shared audio');
+ const expectedTiming=(auxiliary?.timing??a.timing).map(r=>r.slice());if(expectedTiming.at(-1)![1]===1024)expectedTiming.at(-1)![0]+=17;else expectedTiming.push([17,1024]);
+ if(JSON.stringify(s1.timing)!==JSON.stringify(expectedTiming)||JSON.stringify(s2.timing)!==JSON.stringify(expectedTiming))throw Error('Shared audio timing mismatch');
  if(!equal(s1.entry[1].data,PCE)||s1.samples.some((s,i)=>s.desc!==(i>=s1.samples.length-8?2:1)))throw Error('Description switch mismatch');
  await equalSamples(auxiliary?.samples??a.samples,s1.samples.slice(0,-17),signal);
  for(const s of s1.samples.slice(-17))if(!equal(new Uint8Array(await s.blob.arrayBuffer()),TAIL))throw Error('AAC silence tail mismatch');

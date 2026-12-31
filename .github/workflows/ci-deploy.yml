@@ -78,6 +78,16 @@ jobs:
         env:
           OCEAN_BROWSER: ${{ matrix.browser }}
         run: NODE_PATH="$RUNNER_TEMP/jerung-browser/node_modules" node frontend/browser-tests/ocean.cjs
+      - name: Real native codec capability and media tests
+        timeout-minutes: 5
+        env:
+          OCEAN_BROWSER: ${{ matrix.browser }}
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -o Acquire::Retries=3
+            sudo apt-get install -y ffmpeg
+          fi
+          NODE_PATH="$RUNNER_TEMP/jerung-browser/node_modules" node frontend/browser-tests/client-native.cjs
 
   video-engine:
     runs-on: ubuntu-latest
@@ -89,15 +99,17 @@ jobs:
           node-version: 22
       - name: Install required multimedia tools
         run: |
-          sudo apt-get update -o Acquire::Retries=3
-          sudo apt-get install -y ffmpeg python3
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null || ! command -v python3 >/dev/null; then
+            sudo apt-get update -o Acquire::Retries=3
+            sudo apt-get install -y ffmpeg python3
+          fi
           ffmpeg -version
           ffprobe -version
           python3 --version
       - name: Run video engine regressions
         run: npm test --prefix video-engine
       - name: Client Nova V3.1 media regressions
-        run: node --test frontend/client-tests/media.test.mjs
+        run: node --test frontend/client-tests/*.test.mjs
 
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
