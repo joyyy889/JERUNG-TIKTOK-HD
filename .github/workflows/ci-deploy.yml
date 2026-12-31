@@ -2,7 +2,7 @@ name: CI and Dokku deploy
 
 on:
   push:
-    branches: [main, audit/phase3-dokku-readonly]
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -161,7 +161,7 @@ jobs:
         run: git push --force "ssh://dokku@${DOKKU_HOST}/jerung-tiktok-hd" HEAD:master
 
   phase3-access-audit:
-    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/audit/phase3-dokku-readonly'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/audit/phase3-dokku-readonly'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: production
