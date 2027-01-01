@@ -67,6 +67,26 @@ The owner sign-in opens `/joyniky/`. The first visit creates the referral
 code and the payment profile, and that referral can then be used as
 `DEFAULT_PAYMENT_REFERRAL`.
 
+## WhatsApp admin API (optional, fail-closed)
+
+The WhatsApp ledger (users, packages, jobs, activity, sales) lives in the bot
+database, which the website cannot read. BOT 1 can serve it over a small signed
+HTTP API instead.
+
+- Generate one random 32-byte lowercase hex key. Set `ADMIN_API_SECRET` to it
+  on BOT 1 and `ADMIN_API_URL` to the bot's address, for example
+  `http://172.17.0.1:8099`.
+- On BOT 1 set `ADMIN_API_BIND` to the addresses it may listen on. Keep
+  loopback and the container bridge; never a public address. `ADMIN_API_PORT`
+  defaults to 8099.
+- The website exposes the results only to an authenticated owner session under
+  `/api/hd/admin/ws/`. Every request to the bot carries an HMAC signature and
+  a single-use nonce, so a captured request cannot be replayed.
+- Without the secret the routes answer 503 and nothing else changes.
+
+Keep the key out of Git, CI logs and chat. The key is owner-equivalent: it
+can activate a package, reset a trial or revoke access.
+
 ## WS Smart Review bridge (optional, fail-closed)
 
 In the website database apply `reviews/001-reviews.sql` followed by

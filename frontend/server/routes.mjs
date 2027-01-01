@@ -22,7 +22,7 @@ async function image(value, size) {
   } catch { invalid(); }
 }
 
-export function mountHD(app, {pool, publicOrigin, authenticate, usage, monitor, defaultReferral, googleLogin, processVideo, authorizeLocal, settleLocal}) {
+export function mountHD(app, {pool, publicOrigin, authenticate, usage, monitor, defaultReferral, googleLogin, processVideo, authorizeLocal, settleLocal, adminBridge}) {
   const api = express.Router();
   const origin = new URL(publicOrigin).origin;
   const query = async (sql, args=[]) => (await pool.execute(sql,args))[0];
@@ -155,6 +155,39 @@ export function mountHD(app, {pool, publicOrigin, authenticate, usage, monitor, 
     if (!row) return res.sendStatus(404);
     res.type('image/jpeg').send(row.receipt);
   });
+  // WhatsApp administration data lives in the bot database. The website asks
+  // the bot's signed admin API and returns its answer unchanged.
+  const wsAdmin = async (req,res) => {
+    if (req.hd?.role !== 'owner') return res.sendStatus(403);
+    if (!adminBridge?.enabled) return res.sendStatus(503);
+    try {
+      // The query string is part of the signed target, so forward it unchanged.
+      const target = req.originalUrl.replace(/^\/api\/hd/, '').replace('/admin/ws', '/admin');
+      res.json(await adminBridge.call('GET', target, undefined));
+    } catch (error) {
+      if (!error.status) req.log?.error(error);
+      res.sendStatus([403,404,400].includes(error.status) ? error.status : 502);
+    }
+  };
+  const wsAdminAction = async (req,res) => {
+    if (req.hd?.role !== 'owner') return res.sendStatus(403);
+    if (!adminBridge?.enabled) return res.sendStatus(503);
+    try {
+      const target = req.originalUrl.replace(/^\/api\/hd/, '').replace('/admin/ws', '/admin');
+      res.json(await adminBridge.call('POST', target, req.body || {}));
+    } catch (error) {
+      if (!error.status) req.log?.error(error);
+      res.sendStatus([403,404,400].includes(error.status) ? error.status : 502);
+    }
+  };
+  api.get('/admin/ws/overview',wsAdmin);
+  api.get('/admin/ws/users',wsAdmin);
+  api.get('/admin/ws/users/:lid',wsAdmin);
+  api.get('/admin/ws/jobs',wsAdmin);
+  api.get('/admin/ws/activity',wsAdmin);
+  api.post('/admin/ws/users/:lid/package',parse,wsAdminAction);
+  api.post('/admin/ws/users/:lid/reset-trial',parse,wsAdminAction);
+  api.post('/admin/ws/users/:lid/revoke',parse,wsAdminAction);
   api.use((err,req,res,next) => {
     if (res.headersSent) return next(err);
     if (!err.status) req.log?.error(err);

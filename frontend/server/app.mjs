@@ -12,6 +12,7 @@ import {createLocalSessionAdapter} from './local-sessions.mjs';
 import {createWsMonitor} from './ws-monitor.mjs';
 import {createWsMonitorStream} from './ws-monitor-sse.mjs';
 import {mountSmartReviews,readySecret} from './smart-review.mjs';
+import {createAdminBridge} from './admin-bridge.mjs';
 
 const origin = new URL(process.env.PUBLIC_ORIGIN);
 if (origin.protocol !== 'https:' || origin.href !== origin.origin + '/') {
@@ -205,9 +206,16 @@ if(process.env.HD_LOCAL_PROCESSING==='1'){
  app.use('/api/hd/local-authorize',limit(20,60*1000));
  app.use('/api/hd/local-settle',limit(40,60*1000));
 }
+// The bot owns the WhatsApp ledger. The website asks its signed admin API
+// instead of reading the bot database.
+const adminBridge = createAdminBridge({
+  secret:process.env.ADMIN_API_SECRET,
+  baseUrl:process.env.ADMIN_API_URL,
+});
 mountHD(app,{pool,publicOrigin:origin.origin,authenticate:identity,...localOptions,
   defaultReferral:process.env.DEFAULT_PAYMENT_REFERRAL,googleLogin:oauthReady ? '/auth/google' : null,
-  monitor:service => service === 'ws' ? wsMonitor.read() : null});
+  monitor:service => service === 'ws' ? wsMonitor.read() : null,
+  adminBridge});
 // Optional bridge: check the migration without blocking the rest of the site.
 if (readySecret(process.env.REVIEW_BRIDGE_SECRET)) {
   try {
