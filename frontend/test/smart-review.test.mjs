@@ -151,6 +151,7 @@ test('WS bridge: signed in-chat submit stores one editable review per user',{ski
   let list=await (await fetch(origin+'/api/ws/reviews')).json();
   assert.equal(list.total,1);
   assert.equal(list.reviews[0].displayName,'Chat User');
+  const chatReviewId=list.reviews[0].id;
   assert.equal(list.reviews[0].rating,5);
   assert.equal(list.reviews[0].comment,'Great bot');
   assert.equal(list.reviews[0].packageId,'weekly');
@@ -179,8 +180,8 @@ test('WS bridge: signed in-chat submit stores one editable review per user',{ski
   const fallback=await fetch(origin+'/api/ws/review-bridge/sync-packages',signed('trial','sync-packages',{subjects:[{lid:valid.lid,packageId:'monthly',upgradedAt:Date.now()-1000}]}));
   assert.deepEqual(await fallback.json(),{synced:true,dateStored:false});
   list=await (await fetch(origin+'/api/ws/reviews')).json();
-  assert.equal(list.reviews.find(r=>r.displayName==='Chat User').packageId,'monthly');
-  assert.equal(list.reviews.find(r=>r.displayName==='Chat User').packageUpgradedAt,undefined);
+  assert.equal(list.reviews.find(r=>r.id===chatReviewId).packageId,'monthly');
+  assert.equal(list.reviews.find(r=>r.id===chatReviewId).packageUpgradedAt,undefined);
 
   // A failed outbox insert rolls back both the review and its subject.
   await pool.query('DROP TABLE ws_review_rewards');
