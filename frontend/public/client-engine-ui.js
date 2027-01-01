@@ -45,6 +45,19 @@ function localControls(){
 function cleanLocalOutput(){if(!activeLocalOutput)return;const {worker,url,id}=activeLocalOutput;activeLocalOutput=null;URL.revokeObjectURL(url);worker.terminate();removeLocalFiles(id)}
 async function removeLocalFiles(id){try{const root=await navigator.storage.getDirectory();for(const suffix of ['','-encoded','-video','-audio'])for(let i=0;i<4;i++){try{await root.removeEntry('jerung-'+id+suffix+'.mp4');break}catch(e){if(e.name==='NotFoundError')break;await new Promise(r=>setTimeout(r,250))}}}catch{}}
 async function localFetch(path,options,ms){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),ms);try{return await fetch(path,{...options,signal:controller.signal})}finally{clearTimeout(timer)}}
+// Recover an ambiguous authorization using the SAME UUID. Do not issue a
+// second reservation or re-encode. A final network outage releases by lease.
+async function requestLocalPermit(body){
+ for(let attempt=0;attempt<2;attempt++){
+  let response;
+  try{response=await localFetch('/api/hd/local-authorize',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify(body)},12000)}catch{}
+  if(response?.ok){
+   try{const permit=await response.json();if(typeof permit?.token==='string'&&permit.token&&Number.isFinite(permit.expiresAt)&&permit.expiresAt>Date.now())return permit}catch{}
+  }else if(response&&response.status<500)throw Error('Local job authorization refused');
+  if(attempt===0)await new Promise(r=>setTimeout(r,250));
+ }
+ throw Error('Local job authorization unavailable');
+}
 function startLocalJob(){
  const current=file,id=crypto.randomUUID(),selection={method,target,codecMode:method==='jerung'?codecMode:'original'};let worker=null,cancelled=false,permit=null,settling=false,terminal=null;
  async function settle(outcome){
@@ -83,9 +96,7 @@ function startLocalJob(){
  (async()=>{try{
   // Do not abort authorization mid-transaction: if user cancels while
   // request is in flight, release the returned permit immediately.
-  const response=await localFetch('/api/hd/local-authorize',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({id,size:current.size,...selection,format:current.name.split('.').pop().toLowerCase()})},12000);
-  if(!response.ok)throw Error('Local job authorization failed');
-  permit=await response.json();if(!permit.token||permit.expiresAt<=Date.now())throw Error('Invalid authorization');
+  permit=await requestLocalPermit({id,size:current.size,...selection,format:current.name.split('.').pop().toLowerCase()});
   if(cancelled){release();return}
   worker=new Worker('/client-engine/worker.mjs',{type:'module'});
   worker.onmessage=({data})=>{if(jobRequest!==job)return;if(data.type==='progress'){jobProgress=data.percent;jobView()}else if(data.type==='done')void finish(data.output);else if(data.type==='error')void finish()};

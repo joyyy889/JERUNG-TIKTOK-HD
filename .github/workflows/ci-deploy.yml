@@ -58,7 +58,7 @@ jobs:
 
   browser:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       PLAYWRIGHT_VERSION: '1.62.1'
     strategy:
@@ -85,13 +85,21 @@ jobs:
             if [ "$attempt" -eq 2 ]; then exit 1; fi
             sleep 5
           done
-      - name: Install browser
+      - name: Install browser system dependencies
+        timeout-minutes: 8
+        run: |
+          # A killed Playwright --with-deps attempt can leave apt holding
+          # dpkg's lock. Separate OS package setup from cached browser downloads.
+          # This configuration affects the ephemeral CI runner only.
+          printf '%s\n' 'Acquire::Retries "2";' 'Acquire::http::Timeout "45";' 'Acquire::https::Timeout "45";' 'DPkg::Lock::Timeout "60";' | sudo tee /etc/apt/apt.conf.d/99-jerung-ci >/dev/null
+          "$RUNNER_TEMP/jerung-browser/node_modules/.bin/playwright" install-deps "${{ matrix.browser }}"
+      - name: Install cached browser
         timeout-minutes: 8
         run: |
           browser_args=( "${{ matrix.browser }}" )
           if [ "${{ matrix.browser }}" = chromium ]; then browser_args+=( --only-shell ); fi
           for attempt in 1 2; do
-            if timeout --kill-after=15s 180s "$RUNNER_TEMP/jerung-browser/node_modules/.bin/playwright" install --with-deps "${browser_args[@]}"; then exit 0; fi
+            if timeout --kill-after=15s 180s "$RUNNER_TEMP/jerung-browser/node_modules/.bin/playwright" install "${browser_args[@]}"; then exit 0; fi
             if [ "$attempt" -eq 2 ]; then exit 1; fi
             sleep 5
           done
@@ -102,16 +110,21 @@ jobs:
           OCEAN_BROWSER: ${{ matrix.browser }}
         run: NODE_PATH="$RUNNER_TEMP/jerung-browser/node_modules" node frontend/browser-tests/ocean.cjs
 
+      - name: Install native multimedia dependencies
+        timeout-minutes: 10
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            # install-deps already refreshed apt lists. Avoid a second update
+            # and optional packages; give the bounded installer its own budget.
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version
+          ffprobe -version
       - name: Real native codec capability and media tests
         timeout-minutes: 5
         env:
           OCEAN_BROWSER: ${{ matrix.browser }}
-        run: |
-          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            sudo apt-get update -o Acquire::Retries=2
-            sudo apt-get install -y ffmpeg
-          fi
-          NODE_PATH="$RUNNER_TEMP/jerung-browser/node_modules" node frontend/browser-tests/client-native.cjs
+        run: NODE_PATH="$RUNNER_TEMP/jerung-browser/node_modules" node frontend/browser-tests/client-native.cjs
 
   video-engine:
     runs-on: ubuntu-latest

@@ -53,7 +53,7 @@ export function mountHD(app, {pool, publicOrigin, authenticate, usage, monitor, 
         ![data.processing,data.today,data.total].every(n=>Number.isSafeInteger(n)&&n>=0))
       return res.sendStatus(503);
     const {online,processing,today,total} = data;
-    res.json({online,processing,today,total});
+    res.json({online,processing,today,total,...(service==='tt'&&data.scope==='local'?{scope:'local'}:{})});
   });
   api.use(async (req,res,next) => {
     const user = await authenticate(req);
