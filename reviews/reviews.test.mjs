@@ -23,7 +23,7 @@ test('shared reviews against a disposable MySQL-compatible database', {skip: !so
   const migration = await readFile(new URL('./001-reviews.sql', import.meta.url), 'utf8');
   await pool.query(migration);
   await pool.query(migration);
-  await pool.query('CREATE TABLE jobs (user_id CHAR(36), status VARCHAR(20))');
+  await pool.query('CREATE TABLE tt_jobs (customer_id VARCHAR(128), processed_at BIGINT UNSIGNED)');
 
   const app = express();
   app.use(express.json());
@@ -111,10 +111,10 @@ test('shared reviews against a disposable MySQL-compatible database', {skip: !so
     assert.equal((await form('tt')).status, 401);
     assert.equal((await form('tt', {role: 'disabled'})).status, 401);
     await store.syncSubject({service: 'tt', subjectId: 'google-user-1', packageId: 'monthly'});
-    await pool.query("INSERT INTO jobs VALUES ('google-user-1','failed'), ('other','completed')");
+    await pool.query("INSERT INTO tt_jobs VALUES ('other',2)");
     assert.equal(await (await form('tt', {role: 'user'})).json(), null);
     assert.equal((await form('tt', {role: 'user', body: review})).status, 403);
-    await pool.query("INSERT INTO jobs VALUES ('google-user-1','completed')");
+    await pool.query("INSERT INTO tt_jobs VALUES ('google-user-1',3)");
     assert.equal((await (await form('tt', {role: 'user'})).json()).displayName, 'Google Name');
     assert.equal((await form('tt', {role: 'user', body: review, foreign: true})).status, 403);
     assert.equal((await form('tt', {role: 'user', body: {...review, rating: 6}})).status, 400);
@@ -129,7 +129,7 @@ test('shared reviews against a disposable MySQL-compatible database', {skip: !so
   await t.test('public page sizes, filters and moderator authorization', async () => {
     for (let i = 1; i <= 6; i++) {
       const user = 'fixture-' + i;
-      await pool.execute("INSERT INTO jobs VALUES (?, 'completed')", [user]);
+      await pool.execute("INSERT INTO tt_jobs VALUES (?, 1)", [user]);
       await store.syncSubject({service: 'tt', subjectId: user, packageId: 'trial'});
       await store.submit('tt', user, {...review, rating: 5});
     }

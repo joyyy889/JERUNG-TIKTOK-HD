@@ -67,6 +67,48 @@ The owner sign-in opens `/joyniky/`. The first visit creates the referral
 code and the payment profile, and that referral can then be used as
 `DEFAULT_PAYMENT_REFERRAL`.
 
+## Phase 3 local client engine (opt-in, staging first)
+
+The browser can process the video on the customer's own device. The server
+still owns the quota: it reserves a lease, checks the entitlement and debits
+the account in the same MySQL transaction that records the session.
+
+| Key | Purpose |
+| --- | --- |
+| `HD_LOCAL_PROCESSING` | `1` turns the feature on. The image default is `0`. |
+| `HD_LOCAL_LEDGER_MODULE` | Absolute path of the authoritative ledger module. It must be a server only path, never under the public site directory. |
+| `HD_LOCAL_SESSION_SECRET` | Signs the lease token. At least 32 bytes, generated once and never rotated while leases are open. |
+| `HD_LOCAL_LEASE_MS` | Lease length in milliseconds, one minute to two hours. Default 30 minutes. |
+
+The TikTok ledger is `frontend/server/tt-ledger.mjs` in the image, so the
+path is `/app/frontend/server/tt-ledger.mjs`. It reads and writes two
+additive tables:
+
+- `tt_accounts` — the plan, the processed counter and the expiry of one
+  account. The account is the trial: 3 successful videos in a rolling 24 hour
+  window. A monthly plan runs 30 days from activation and a lifetime plan
+  never expires. A plan is never derived from a payment receipt.
+- `tt_jobs` — one row per successful video. The primary key is the
+  idempotency guard, so a replayed settlement cannot debit the same video
+  twice.
+
+Apply the schema with the migration identity, never as the application user:
+
+```
+reviews/004-tt-accounts.sql
+```
+
+The Phase 3 session tables are applied in staging only, in this order:
+
+```
+frontend/server/local-sessions.sql
+frontend/server/local-sessions-monitor.sql
+```
+
+Enable the flag only after a staging run has verified a real sign-in, the
+trial limits, a cancellation and a failure, a retry, two concurrent sessions,
+a restart, and the live monitor across a Malaysia time midnight.
+
 ## WhatsApp admin API (optional, fail-closed)
 
 The WhatsApp ledger (users, packages, jobs, activity, sales) lives in the bot

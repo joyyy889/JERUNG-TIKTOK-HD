@@ -117,3 +117,58 @@ tamper-proof. A modified browser may misstate media properties/size or success
 or execute code offline. This phase does not claim independent media
 attestation, DRM, physical device certification or TikTok playback validation.
 No server-side fallback or cloud GPU route is added.
+
+---
+
+## Shash handoff — answered
+
+### Authoritative ledger
+
+The TikTok ledger is `frontend/server/tt-ledger.mjs`. It is the authoritative
+store for TikTok customers, because their quota has to be debited inside the
+same MySQL transaction that records the local session. The WhatsApp ledger
+stays in the bot database and is reached through the signed admin API.
+
+| Item | Answer |
+| --- | --- |
+| Storage | `tt_accounts` and `tt_jobs` in the website database, added by `reviews/004-tt-accounts.sql`. |
+| Account key | The verified Google identity `google:<sub>`, the same key `req.hd.id` carries. It is never truncated, so two accounts can never collide. |
+| Plans | `trial`, `monthly`, `lifetime`. A paid plan is only ever set by `activatePlan`; no plan is derived from a payment receipt. |
+| Trial | 3 successful videos in a rolling 24 hour window, measured from the success timestamps. The first success starts the window, the next credit frees up when the oldest counted success ages out. |
+| Expiry | Monthly runs 30 days from activation and renews by adding to the time that is left. Lifetime never expires. |
+| Used count | `tt_jobs` holds one row per successful video. The counter is derived from it, so a replayed settlement cannot debit twice. |
+| Concurrency | `loadEntitlement` locks the account row `FOR UPDATE` inside the caller's transaction, and the session adapter already holds the per account lock. |
+| Provisioning | First verified contact creates the trial account, the same way the WhatsApp bot provisions a trial user on the first message. `loadEntitlement` never creates anything and returns null for a missing account. |
+
+`usage(pool, userId)`, `loadEntitlement(connection, userId)` and
+`recordSuccess(connection, {userId, id, plan, now})` satisfy the contract in
+`local-ledger.mjs`. Every projection the ledger returns passes
+`validateLedgerProjection`.
+
+### Migrations
+
+`reviews/004-tt-accounts.sql` is applied with the migration identity. The
+Phase 3 session tables are applied in staging only, in this order:
+
+```
+frontend/server/local-sessions.sql
+frontend/server/local-sessions-monitor.sql
+```
+
+### Google OAuth
+
+Sign-in is live in production. `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+`OWNER_EMAIL` and `SESSION_SECRET` are set, the callback is
+`https://jerunghd.com/auth/google/callback`, and a real sign-in, the owner
+role and the sign-out are verified.
+
+### Still open before a production activation
+
+- A staging origin needs its own authorised redirect URI. The production
+  client only allows `https://jerunghd.com/auth/google/callback`.
+- The migration workflow only accepts a file under `reviews/`, so the Phase 3
+  session tables cannot be applied by it yet.
+- The paid TikTok path has no owner action yet. `activatePlan` is the single
+  write path, but nothing calls it.
+- The TikTok review routes are not mounted. The shared review module would
+  collide with the live WhatsApp review routes.
