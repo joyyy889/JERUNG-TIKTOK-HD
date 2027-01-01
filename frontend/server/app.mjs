@@ -13,6 +13,7 @@ import {createWsMonitor} from './ws-monitor.mjs';
 import {createWsMonitorStream} from './ws-monitor-sse.mjs';
 import {mountSmartReviews,readySecret} from './smart-review.mjs';
 import {createAdminBridge} from './admin-bridge.mjs';
+import {mountAdminReviews} from './admin-reviews.mjs';
 
 const origin = new URL(process.env.PUBLIC_ORIGIN);
 if (origin.protocol !== 'https:' || origin.href !== origin.origin + '/') {
@@ -170,6 +171,8 @@ if (oauthReady) {
   });
 }
 
+// Owner-only review moderation for the admin console.
+if (oauthReady) mountAdminReviews(app, {pool, publicOrigin: origin.origin, authenticate: identity});
 app.get(['/joyniky','/joyniky/','/joyniky/index.html'], (req,res) => {
   res.set({'Cache-Control':'no-store','X-Robots-Tag':'noindex'});
   if (!oauthReady) return res.status(503).send('The admin page is locked until Google sign-in is configured.');
