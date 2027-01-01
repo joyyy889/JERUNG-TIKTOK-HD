@@ -62,9 +62,10 @@
 
   const panels = {
     async overview(root, tr) {
-      const [overview, monitor] = await Promise.all([
+      const [overview, monitor, payments] = await Promise.all([
         api('/api/hd/admin/ws/overview'),
         api('/api/hd/monitor/ws').catch(() => null),
+        api('/api/hd/admin/requests').catch(() => null),
       ]);
       const users = overview.users || {};
       const jobs = overview.jobs || {};
@@ -97,7 +98,13 @@
           ? table([tr('Admin', 'Admin'), 'Weekly', 'Monthly', 'Lifetime', tr('Trial resets', 'Reset trial'), 'Total'],
             overview.sales.map(row => [escape(row.name), row.weekly ?? 0, row.monthly ?? 0, row.lifetime ?? 0, row.trialReset ?? 0, row.total ?? 0]),
             tr('No sales recorded.', 'Tiada jualan direkodkan.'))
-          : `<p class="muted">${escape(tr('Revenue is hidden until owner authentication is verified.', 'Hasil disembunyikan sehingga pengesahan pemilik selesai.'))}</p>`);
+          : `<p class="muted">${escape(tr('Revenue is hidden until owner authentication is verified.', 'Hasil disembunyikan sehingga pengesahan pemilik selesai.'))}</p>`) +
+        sec(tr('Package payments', 'Bayaran pakej'), payments && Array.isArray(payments.rows)
+          ? table([tr('Customer', 'Pelanggan'), tr('Email', 'Emel'), tr('Package', 'Pakej'), tr('Amount', 'Jumlah'), tr('Status', 'Status')],
+            payments.rows.slice(0, 10).map(row => [escape(row.email || row.full_name), escape(row.email),
+              escape(row.package_id), escape((Number(row.amount_sen || 0) / 100).toFixed(2)), escape(row.status)]),
+            tr('No payment requests yet.', 'Tiada permintaan bayaran lagi.'))
+          : `<p class="muted">${escape(tr('No requests yet.', 'Tiada permintaan lagi.'))}</p>`);
     },
 
     async users(root, tr) {
