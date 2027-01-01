@@ -76,7 +76,8 @@ export function reviewStore(pool, {wsRewards = false, wsPackageDates = false} = 
       WHERE service = ? AND subject_id = ?${lock ? ' FOR UPDATE' : ''}`, [service, identity]);
     if (!user) return null;
     if (service === 'ws') return user.ws_has_success ? user : null;
-    const [completed] = await rows(db, "SELECT 1 FROM jobs WHERE user_id = ? AND status = 'completed' LIMIT 1", [identity]);
+    // TikTok eligibility is a successful video in the authoritative ledger.
+    const [completed] = await rows(db, "SELECT 1 FROM tt_jobs WHERE customer_id = ? LIMIT 1", [identity]);
     return completed ? user : null;
   }
 

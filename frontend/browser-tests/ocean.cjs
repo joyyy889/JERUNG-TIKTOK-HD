@@ -12,9 +12,9 @@ const root=resolve(__dirname,'../dist');
 const sample=resolve(root,'assets/before.mp4');
 const media={'html':'text/html','js':'text/javascript','mjs':'text/javascript','css':'text/css','jpg':'image/jpeg','mp4':'video/mp4','mp3':'audio/mpeg'};
 const browserName=process.env.OCEAN_BROWSER||'chromium';
-let sseEnabled=false,sseFixture=null,wsMonitorFixture=null;
+let sseEnabled=false,sseFixture=null,wsMonitorFixture=null,ttMonitorFixture=null,ttSseEnabled=false;
 const calls=[];
-const sseClients=new Set();
+const sseClients=new Set(),ttSseClients=new Set();
 const sseFrame=data=>'event: snapshot\ndata: '+JSON.stringify(data)+'\n\n';
 const server=createServer(async(req,res)=>{
   const path=new URL(req.url,'http://localhost').pathname;
@@ -34,6 +34,18 @@ const server=createServer(async(req,res)=>{
     const data=wsMonitorFixture??{online:false,bots:{trial:'online',lifetime:'offline'},processing:2,today:7,total:45,todayComplete:false};
     res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));return;
   }
+  if(path==='/api/hd/monitor/tt/events'){
+    calls.push([path,req.method,'']);
+    if(!ttSseEnabled){res.writeHead(503);res.end();return}
+    res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store','X-Accel-Buffering':'no'});
+    ttSseClients.add(res);res.on('close',()=>ttSseClients.delete(res));
+    res.write(sseFrame(ttMonitorFixture));return;
+  }
+  if(path==='/api/hd/monitor/tt'){
+    calls.push([path,req.method,'']);
+    res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});
+    res.end(JSON.stringify(ttMonitorFixture??{online:true,processing:2,today:7,total:45}));return;
+  }
   try {
     const file=resolve(root,'.'+(path==='/'?'/index.html':path));
     if(!file.startsWith(root+'/'))throw Error('path');
@@ -47,10 +59,10 @@ async function run(){
  const origin='http://127.0.0.1:'+server.address().port;
  const browser=await (browserName==='webkit'?webkit:chromium).launch(browserName==='chromium'&&process.env.OCEAN_CHROMIUM?{executablePath:process.env.OCEAN_CHROMIUM,args:['--no-sandbox']}:{});
  try {
- const reviewToken='A'.repeat(43)+'.'+'b'.repeat(64);let reviewOpened=0,reviewSubmitted=0;let wsRatingFixture=null;let account={login:'/auth/google'},fail=false,allowLocal=false,settleFailures=0;const settlements=[];
+ const reviewToken='A'.repeat(43)+'.'+'b'.repeat(64);let reviewOpened=0,reviewSubmitted=0;let wsRatingFixture=null;let account={login:'/auth/google'},fail=false,allowLocal=false,settleFailures=0,authorizeFailures=0;const settlements=[],authorizations=[];
  const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
  const page=await context.newPage();const errors=[];page.on('pageerror',err=>{errors.push(err.message);console.error('Browser pageerror at '+page.url()+': '+err.message);});
- await page.route(url=>url.origin!==origin||!['/api/hd/monitor/ws','/api/hd/monitor/ws/events'].includes(url.pathname),async route=>{
+ await page.route(url=>url.origin!==origin||!['/api/hd/monitor/ws','/api/hd/monitor/ws/events','/api/hd/monitor/tt','/api/hd/monitor/tt/events'].includes(url.pathname),async route=>{
    const url=new URL(route.request().url());
    if(url.origin!==origin){return route.abort();}
    if(!url.pathname.startsWith('/api/'))return route.continue();
@@ -58,9 +70,8 @@ async function run(){
    const json=(obj,status=200)=>route.fulfill({json:obj,status});
    switch(url.pathname){
      case '/api/hd/account':return json(account);
-     case '/api/hd/monitor/tt':return json({online:true,processing:2,today:7,total:45});
      case '/api/hd/checker':return json({username:'test',stats:{views:10,likes:1,comments:1,shares:1,saves:1,engagement:30},technical:null});
-     case '/api/hd/local-authorize':return allowLocal?json({token:'test-permit',expiresAt:Date.now()+60000}):json({},403);
+     case '/api/hd/local-authorize':{authorizations.push(route.request().postDataJSON());if(authorizeFailures>0){authorizeFailures--;return json({},503)}return allowLocal?json({token:'test-permit',expiresAt:Date.now()+60000}):json({},403)}
      case '/api/hd/local-settle':{const body=route.request().postDataJSON();settlements.push(body);if(settleFailures>0){settleFailures--;return json({},503)}return json({state:body.outcome,replayed:false})}
      case '/api/hd/process':return route.fulfill({status:200,contentType:'application/x-ndjson',body:fail?'{"error":true}\n':'{"percent":42}\n{"download":"/download/fixture"}\n'});
      case '/api/hd/recipient':return json({recipient:'Test recipient',whatsapp:'60000000000',qr:'/assets/logo.jpg',revision:1,referral:'fixture'});
@@ -496,6 +507,25 @@ async function run(){
    assert.equal(sseClients.size,0);
  }
  assert.equal(reviewSubmitted,2);
+ // TT local live monitor reuses SSE, in-place DOM changes and cached HTTP fallback.
+ ttMonitorFixture={online:true,scope:'local',processing:1,today:7,total:45};ttSseEnabled=true;
+ await page.goto(origin+'/');await click('[data-action="go:tt"]');
+ await page.locator('#liveMonitor').filter({hasText:/Active local sessions|Sesi tempatan aktif/}).waitFor();
+ await page.waitForFunction(()=>document.querySelector('#liveMonitor .stats strong')?.textContent==='1');
+ for(let i=0;i<50&&ttSseClients.size!==1;i++)await new Promise(r=>setTimeout(r,100));
+ assert.equal(ttSseClients.size,1);
+ await page.evaluate(()=>{window.__ttMonitorNode=document.querySelector('#liveMonitor .stats strong')});
+ ttMonitorFixture={...ttMonitorFixture,processing:0,today:8,total:46};
+ for(const res of ttSseClients)res.write(sseFrame(ttMonitorFixture));
+ await page.waitForFunction(()=>[...document.querySelectorAll('#liveMonitor .stats strong')].map(x=>x.textContent).join(',')==='0,8,46');
+ assert.ok(await page.evaluate(()=>window.__ttMonitorNode===document.querySelector('#liveMonitor .stats strong')));
+ ttSseEnabled=false;ttMonitorFixture={...ttMonitorFixture,processing:2};
+ for(const res of ttSseClients)res.end();
+ await page.waitForFunction(()=>document.querySelector('#liveMonitor .stats strong')?.textContent==='2');
+ await click('#back');
+ assert.equal(ttSseClients.size,0);
+ ttMonitorFixture=null;
+
  // Client-engine staging flow (maintenance is still mocked OFF).
  await page.goto(origin+'/');await page.setViewportSize({width:390,height:844});await click('[data-action="go:tt"]');
  // The real worker must load and reject malformed input on both browser engines.
@@ -520,7 +550,7 @@ async function run(){
  assert.equal(calls.filter(r=>r[0]==='/api/hd/process').length,prior,'no upload fallback');
  // Simulated successful validated worker output: server acknowledgement is
  // required before exposing the Blob download (no actual media upload).
- allowLocal=true;settleFailures=3;
+ allowLocal=true;settleFailures=3;authorizeFailures=1;
  await page.addInitScript(()=>{const NativeWorker=window.Worker;window.Worker=class extends NativeWorker{postMessage(data,...rest){if(data.type==='process'){setTimeout(()=>this.onmessage?.({data:{type:'done',output:new Blob(['validated-fixture'],{type:'video/mp4'})}}),0);return}super.postMessage(data,...rest)}}});
  await page.reload();await click('[data-action="go:tt"]');await waitText('#usage','3/3');
  await page.locator('#videoFile').setInputFiles(sample);await page.locator('[data-action="startJob"]:enabled').waitFor();
@@ -529,7 +559,8 @@ async function run(){
  assert.equal(await page.locator('#jobOutput a').count(),0);
  await click('[data-action="retryJob"]');await page.locator('#jobOutput a[href^="blob:"]').waitFor();
  assert.equal(settlements.length,4);assert.ok(settlements.every(x=>x.outcome==='success'&&x.token==='test-permit'&&x.id===settlements[0].id));
- assert.equal(calls.filter(r=>r[0]==='/api/hd/local-authorize').length,authBefore+1);
+ assert.equal(calls.filter(r=>r[0]==='/api/hd/local-authorize').length,authBefore+2);
+ assert.deepEqual(authorizations.at(-2),authorizations.at(-1),'ambiguous authorization retries reuse the same job UUID');
  assert.equal(calls.filter(r=>r[0]==='/api/hd/process').length,prior);
  // Verify the actual notice, not a mock of its HTML or styling.
  await page.goto(origin+'/');

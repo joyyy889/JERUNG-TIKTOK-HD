@@ -54,7 +54,7 @@ export function localSettlementRoute(settleLocal){
   if(typeof settleLocal!=='function')return res.sendStatus(503);
   const {id,token,outcome}=req.body??{};
   if(typeof id!=='string'||typeof token!=='string'||!['success','failed','cancelled'].includes(outcome))return res.sendStatus(400);
-  try{const result=await settleLocal({userId:req.hd.id,id,token,outcome});if(result?.state!==outcome)return res.sendStatus(409);res.json(result)}
+  try{const result=await settleLocal({userId:req.hd.id,id,token,outcome});if(result?.state!==outcome)return res.sendStatus(409);res.json({state:result.state,replayed:result.replayed===true})}
   catch(e){res.sendStatus(status(e))}
  };
 }

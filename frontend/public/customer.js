@@ -1,7 +1,7 @@
 const referral = new URLSearchParams(location.search).get('ref');
 const refQuery = referral === null ? '' : '?ref='+encodeURIComponent(referral);
 let customer, clockOffset = 0, monitorTimer, accountTimer, submitting = false;
-let closeWsMonitor = () => {};
+let closeWsMonitor = () => {}, monitorGeneration=0;
 function whyHD(service) {
  const w=service==='ws';
  const icons=['<rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 12h6M12 9v6M2 7V2h5m10 0h5v5M2 17v5h5m10 0h5v-5"/>','<path d="M12 2 3 6v6c0 5 5 9 9 10 4-1 9-5 9-10V6zM8 12l3 3 5-6"/>',w?'<path d="M3 19c0-8 4-11 11-11V3l8 8-8 8v-5c-5 0-8 2-11 5z"/>':'<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M19 5l-2 2"/>'];
@@ -31,7 +31,7 @@ function liveMonitor(data) {
     : data?.bots && Object.values(data.bots).includes('online') ? 'partial'
     : data?.online === false ? 'offline' : 'unavailable';
   const partialDay=page==='ws' && data?.today != null && data.todayComplete===false;
-  const labels = [tr('Processing now','Sedang diproses'),partialDay?tr('Recorded today (partial)','Direkod hari ini (separa)'):tr('Processed today','Diproses hari ini'),tr('Total processed','Jumlah diproses')];
+  const labels = data?.scope==='local' ? [tr('Active local sessions','Sesi tempatan aktif'),tr('Completed today (local)','Selesai hari ini (tempatan)'),tr('Total completed (local)','Jumlah selesai (tempatan)')] : [tr('Processing now','Sedang diproses'),partialDay?tr('Recorded today (partial)','Direkod hari ini (separa)'):tr('Processed today','Diproses hari ini'),tr('Total processed','Jumlah diproses')];
   return `<section id="liveMonitor">
     <div class="row"><h2>${page==='ws'?tr('Bot status','Status Bot'):tr('Engine status','Status Enjin')}${page==='ws'?`<span class="ws-monitor-indicator is-${indicator}" aria-hidden="true"></span>`:''}</h2><small>${botStatus}</small></div>
     <div class="stats">${['processing','today','total'].map((key,i)=>`<div><strong>${data?.[key]?.toLocaleString() ?? (auditMode ? '0' : '—')}</strong><small>${labels[i]}</small></div>`).join('')}</div>
@@ -59,20 +59,21 @@ function customerView() {
 // Keep the same DOM nodes (including the pulsing indicator) for every update.
 function patchWsMonitor(panel,data) {
   const template=document.createElement('template');
-  template.innerHTML=liveMonitor(data);
+  if(data?.scope==='local')panel.dataset.scope='local';
+  template.innerHTML=liveMonitor(data??(panel.dataset.scope==='local'?{scope:'local'}:null));
   const next=template.content.firstElementChild;
   const icon=panel.querySelector('.ws-monitor-indicator');
   const nextIcon=next.querySelector('.ws-monitor-indicator');
-  if(icon.className!==nextIcon.className)icon.className=nextIcon.className;
+  if(icon&&nextIcon&&icon.className!==nextIcon.className)icon.className=nextIcon.className;
   const fields=panel.querySelectorAll('.row > small,.stats strong,.stats small');
   const values=next.querySelectorAll('.row > small,.stats strong,.stats small');
   fields.forEach((el,i)=>{if(el.textContent!==values[i].textContent)el.textContent=values[i].textContent;});
 }
 
-function startWsMonitor(panel) {
+function startWsMonitor(panel,service='ws') {
   let closed=false, stream=null, pollTimer=null, retryTimer=null, watchdog=null, request=null;
   let streaming=false;
-  const active=()=>!closed&&panel.isConnected&&page==='ws';
+  const active=()=>!closed&&panel.isConnected&&page===service&&!tiktokMaintenanceActive();
   function closeStream(){
     clearTimeout(watchdog);
     stream?.close();stream=null;streaming=false;
@@ -87,6 +88,8 @@ function startWsMonitor(panel) {
   function valid(data){
     if(data===null)return true;
     const count=n=>n===null||(Number.isSafeInteger(n)&&n>=0);
+    if(service==='tt')return data?.scope==='local'&&typeof data.online==='boolean'&&
+      [data.processing,data.today,data.total].every(n=>Number.isSafeInteger(n)&&n>=0)&&data.today<=data.total;
     const states=['online','offline','unavailable'];
     return data&&[true,false,null].includes(data.online)&&
       [data.processing,data.today,data.total].every(count)&&
@@ -99,7 +102,7 @@ function startWsMonitor(panel) {
     const controller=new AbortController();request=controller;
     const timeout=setTimeout(()=>controller.abort(),5000);
     try{
-      const response=await fetch('/api/hd/monitor/ws',{cache:'no-store',signal:controller.signal});
+      const response=await fetch('/api/hd/monitor/'+service,{cache:'no-store',signal:controller.signal});
       const data=response.ok?await response.json():null;
       if(request===controller&&!streaming)apply(data);
     }catch{
@@ -129,7 +132,7 @@ function startWsMonitor(panel) {
     if(typeof EventSource!=='function'){if(!request&&!pollTimer)void poll();return;}
     closeStream();
     let source;
-    try{source=new EventSource('/api/hd/monitor/ws/events');}
+    try{source=new EventSource('/api/hd/monitor/'+service+'/events');}
     catch{fallback();return;}
     stream=source;
     arm(5000); // A buffered/unsupported stream must not delay fallback.
@@ -149,10 +152,11 @@ function startWsMonitor(panel) {
   connect();
   return stop;
 }
-window.addEventListener('pagehide',()=>closeWsMonitor());
-window.addEventListener('pageshow',event=>{if(event.persisted&&page==='ws')connectHD();});
+window.addEventListener('pagehide',()=>{monitorGeneration++;clearTimeout(monitorTimer);closeWsMonitor()});
+window.addEventListener('pageshow',event=>{if(event.persisted&&['ws','tt'].includes(page))connectHD();});
 
 function connectHD() {
+  const generation=++monitorGeneration;
   closeWsMonitor();closeWsMonitor=()=>{};
   clearTimeout(monitorTimer);
   clearTimeout(accountTimer);
@@ -165,9 +169,16 @@ function connectHD() {
     return;
   }
   async function poll() {
-    if (!panel.isConnected) return;
+    if (!panel.isConnected||generation!==monitorGeneration) return;
     const data = auditMode ? null : await hdAPI('monitor/'+service).catch(()=>null);
-    if (!panel.isConnected) return;
+    if (!panel.isConnected||generation!==monitorGeneration) return;
+    // Enabled local engine uses the existing bounded SSE/fallback transport.
+    // Flag-off/legacy TT continues its old 15s polling path.
+    if(data?.scope==='local'&&!auditMode){
+      patchWsMonitor(panel,data);
+      closeWsMonitor=startWsMonitor(panel,'tt');
+      return;
+    }
     panel.outerHTML = liveMonitor(data);
     panel = $('liveMonitor');
     if (!auditMode) monitorTimer = setTimeout(poll,15000);
