@@ -29,7 +29,7 @@ test('the TT ledger grants, spends and recovers the trial', {skip: !connection},
     await admin.query('DROP DATABASE ' + database);
     await admin.end();
   });
-  await pool.query(await readFile(new URL('../../reviews/004-tt-accounts.sql', import.meta.url), 'utf8'));
+  await pool.query(await readFile(new URL('../../reviews/005-tt-accounts.sql', import.meta.url), 'utf8'));
 
   const customer = 'google:' + randomUUID();
   const start = Date.parse('2026-12-20T10:00:00Z');
@@ -96,7 +96,7 @@ test('the TT ledger plans and rejects bad input', {skip: !connection}, async t =
     await admin.query('DROP DATABASE ' + database);
     await admin.end();
   });
-  await pool.query(await readFile(new URL('../../reviews/004-tt-accounts.sql', import.meta.url), 'utf8'));
+  await pool.query(await readFile(new URL('../../reviews/005-tt-accounts.sql', import.meta.url), 'utf8'));
 
   const customer = 'google:' + randomUUID();
   const at = Date.parse('2026-12-20T10:00:00Z');

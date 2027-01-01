@@ -131,7 +131,7 @@ stays in the bot database and is reached through the signed admin API.
 
 | Item | Answer |
 | --- | --- |
-| Storage | `tt_accounts` and `tt_jobs` in the website database, added by `reviews/004-tt-accounts.sql`. |
+| Storage | `tt_accounts` and `tt_jobs` in the website database, added by `reviews/005-tt-accounts.sql`. |
 | Account key | The verified Google identity `google:<sub>`, the same key `req.hd.id` carries. It is never truncated, so two accounts can never collide. |
 | Plans | `trial`, `monthly`, `lifetime`. A paid plan is only ever set by `activatePlan`; no plan is derived from a payment receipt. |
 | Trial | 3 successful videos in a rolling 24 hour window, measured from the success timestamps. The first success starts the window, the next credit frees up when the oldest counted success ages out. |
@@ -147,7 +147,7 @@ stays in the bot database and is reached through the signed admin API.
 
 ### Migrations
 
-`reviews/004-tt-accounts.sql` is applied with the migration identity. The
+`reviews/005-tt-accounts.sql` is applied with the migration identity. The
 Phase 3 session tables are applied in staging only, in this order:
 
 ```
