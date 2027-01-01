@@ -14,6 +14,7 @@ import {createWsMonitorStream} from './ws-monitor-sse.mjs';
 import {mountSmartReviews,readySecret} from './smart-review.mjs';
 import {createAdminBridge} from './admin-bridge.mjs';
 import {mountAdminReviews} from './admin-reviews.mjs';
+import {securityHeadersMiddleware} from './security-headers.mjs';
 
 const origin = new URL(process.env.PUBLIC_ORIGIN);
 if (origin.protocol !== 'https:' || origin.href !== origin.origin + '/') {
@@ -39,10 +40,7 @@ await pool.query('SELECT 1 FROM sessions LIMIT 1');
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
-app.use((_req, res, next) => {
-  res.set('X-Content-Type-Options', 'nosniff');
-  next();
-});
+app.use(securityHeadersMiddleware);
 app.get('/healthz', async (_req, res) => {
   await pool.query('SELECT 1');
   res.type('text/plain').send('ok');
