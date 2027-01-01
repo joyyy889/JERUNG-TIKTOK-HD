@@ -24,7 +24,9 @@ if(current===modules.length-1){
 }
 if (profile) {
   $('panel').innerHTML = `<h1>${names()[current]}</h1>` + reminder() + body();
-  if (current===0) {
+  // The live Overview renders its own revenue section; only the fallback
+  // panel replaces the last section with the payment requests.
+  if (current===0 && !(window.jerungAdminLive && window.jerungAdminLive.panels[0])) {
     const last = $('panel').lastElementChild;
     if (profile.role==='owner') {
       last.innerHTML = '<div id="transactions"></div>';
