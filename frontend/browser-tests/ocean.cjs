@@ -368,7 +368,7 @@ async function run(){
    await click('#back');await click('[data-action="go:tt"]');
  }
  // WhatsApp summary and the single aggregate status indicator.
- wsRatingFixture={reviews:[],average:4.6,total:17,more:false};
+ wsRatingFixture={reviews:[{id:'fixture-review',displayName:'Upgrade Tester',packageId:'monthly',rating:5,comment:'Original review',createdAt:'2026-12-20T10:00:00.000Z',packageUpgradedAt:Date.UTC(2026,11,30,18)}],average:4.6,total:17,more:false};
  wsMonitorFixture={online:true,bots:{trial:'online',lifetime:'online'},processing:0,today:7,total:45,todayComplete:true};
  await page.goto(origin+'/?page=ws');
  await page.locator('.ws-summary-score').filter({hasText:'4.6 / 5'}).waitFor();
@@ -377,6 +377,9 @@ async function run(){
  assert.notEqual(await page.locator('.ws-monitor-indicator').evaluate(el=>getComputedStyle(el).boxShadow),'none');
  assert.equal(await page.locator('.ws-monitor-indicator').evaluate(el=>getComputedStyle(el).animationName),'none');
  assert.equal(await page.locator('.ws-summary-count').innerText(),'17 reviews');
+ await page.locator('.ws-review-card').filter({hasText:'Upgrade Tester'}).waitFor();
+ await waitText('.ws-review-card','20 Dec 2026');
+ await waitText('.ws-review-upgrade-date','Upgraded 31 Dec 2026');
  const fills=()=>page.locator('.ws-summary-star-clip').evaluateAll(nodes=>nodes.map(el=>el.getAttribute('width')));
  assert.deepEqual(await fills(),['24.000','24.000','24.000','24.000','14.400']);
  assert.equal(await page.locator('.ws-summary-star-gold').first().evaluate(el=>getComputedStyle(el).fill),'rgb(255, 215, 0)');

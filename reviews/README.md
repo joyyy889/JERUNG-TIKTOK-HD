@@ -49,3 +49,7 @@ The target branch contains the static frontend and standalone video engine. The 
 ## Integration tests
 
 Install the test dependencies with `npm --prefix reviews install`. Against a local disposable MySQL or MariaDB instance, run `REVIEW_TEST_SOCKET=/path/to/socket npm --prefix reviews test`. Set `REVIEW_TEST_DB_USER` if the local test account is named something other than `root`. The test account needs permission to create and drop its randomly named test schema. The suite tests the API and bot adapter using local fixtures and does not contact Google or WhatsApp.
+
+## Verified package upgrade date and automatic invitation
+
+Apply `reviews/004-ws-review-package-upgrades.sql` using the existing production migration workflow. It is additive/idempotent and records only signed, verified WS upgrade events. The public badge's upgrade date is separate from the original review creation date and formatted in Malaysia time. Without the table or its grants the existing review flow remains available and package badge updates still apply; bot retains the durable date event until storage confirms. Do not infer historical upgrade dates or overwrite review timestamps. The authenticated `auto-issue` action rejects fewer than ten cumulative successful videos and existing submitted reviews or live manual links. BOT1's signed `sync-packages` promotes an existing subject only; no new review is created and no new WhatsApp message is sent on upgrade.

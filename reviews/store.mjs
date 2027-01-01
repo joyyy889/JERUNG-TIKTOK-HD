@@ -49,7 +49,7 @@ export async function enqueueTrialReviewReward(db, lid) {
     ON DUPLICATE KEY UPDATE lid=lid`, [lid]);
 }
 
-export function reviewStore(pool, {wsRewards = false} = {}) {
+export function reviewStore(pool, {wsRewards = false, wsPackageDates = false} = {}) {
   async function syncSubject({service, subjectId, packageId, profileName, successful = false}) {
     const identity = service === 'ws' ? normalizeLid(subjectId) : subjectId;
     if (!identity || typeof identity !== 'string' || Buffer.byteLength(identity) > 191
@@ -144,11 +144,14 @@ export function reviewStore(pool, {wsRewards = false} = {}) {
     const params = [service];
     if (packageId) { filters.push('s.package_id = ?'); params.push(packageId); }
     if (rating) { filters.push('r.rating = ?'); params.push(rating); }
+    const dates=service==='ws'&&(typeof wsPackageDates==='function'?await wsPackageDates():wsPackageDates);
+    const dateField=dates?", CASE WHEN u.package_id=s.package_id THEN u.upgraded_at ELSE NULL END AS packageUpgradedAt":"";
+    const dateJoin=dates?" LEFT JOIN ws_review_package_upgrades u ON u.subject_id=s.subject_id AND s.service='ws'":"";
     return transaction(pool, async db => {
       const stats = admin ? null : (await rows(db, `SELECT COUNT(*) AS total, AVG(r.rating) AS average
         FROM reviews r WHERE ${publicOnly}`, [service]))[0];
-      const records = await rows(db, `SELECT ${publicFields}${admin ? ', r.hidden' : ''}
-        ${reviewJoin} WHERE ${filters.join(' AND ')} ORDER BY r.created_at DESC, r.id DESC LIMIT 6 OFFSET ?`,
+      const records = await rows(db, `SELECT ${publicFields}${dateField}${admin ? ', r.hidden' : ''}
+        ${reviewJoin}${dateJoin} WHERE ${filters.join(' AND ')} ORDER BY r.created_at DESC, r.id DESC LIMIT 6 OFFSET ?`,
       [...params, offset]);
       return {reviews: records.slice(0, 5), more: records.length > 5,
         ...(stats && {total: Number(stats.total), average: stats.average === null ? null : Number(stats.average)})};

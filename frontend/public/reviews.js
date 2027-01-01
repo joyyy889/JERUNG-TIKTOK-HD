@@ -12,6 +12,7 @@
   const date = new Intl.DateTimeFormat('en-GB', {
     day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC'
   });
+  const upgradeDate = new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Kuala_Lumpur'});
   const stars = n => '★'.repeat(n).padEnd(5, '☆');
   // The numeric score already provides the accessible rating; stars are decorative.
   function summaryStars(average) {
@@ -66,9 +67,12 @@
   }
 
   function card(review, tr, controls = '', ws = false) {
+    const upgraded=Number(review.packageUpgradedAt);
+    const upgradeLabel=ws&&Number.isSafeInteger(upgraded)&&upgraded>=946684800000&&upgraded<=Date.now()+60000
+      ? `<br><span class="ws-review-upgrade-date">${tr('Upgraded', 'Naik taraf')} <time datetime="${new Date(upgraded).toISOString()}">${upgradeDate.format(new Date(upgraded))}</time></span>` : '';
     return `<article class="tile ws-review-card">
       <strong>${escape(review.displayName)}</strong>
-      <small>${tag(review.packageId, tr)} · <time datetime="${escape(review.createdAt)}">${date.format(new Date(review.createdAt))}</time></small>
+      <small>${tag(review.packageId, tr)} · <time datetime="${escape(review.createdAt)}">${date.format(new Date(review.createdAt))}</time>${upgradeLabel}</small>
       <div class="stars"${ws ? ' role="img"' : ''} aria-label="${review.rating} / 5">${ws ? `<span class="review-star-filled" aria-hidden="true">${'★'.repeat(review.rating)}</span><span class="review-star-empty" aria-hidden="true">${'☆'.repeat(5 - review.rating)}</span>` : stars(review.rating)}</div>
       ${review.comment ? `<p>${escape(review.comment)}</p>` : ''}${controls}</article>`;
   }
