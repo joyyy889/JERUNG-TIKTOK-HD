@@ -320,6 +320,9 @@ async function run(){
    assert.ok(source.includes('const TIKTOK_MAINTENANCE_MODE = true;'));
    await route.fulfill({contentType:'text/javascript',body:source.replace('const TIKTOK_MAINTENANCE_MODE = true;','const TIKTOK_MAINTENANCE_MODE = false;')});
  });
+ // Leave WS through its real SPA cleanup before hard navigation.
+ await click('#back');
+ assert.equal(sseClients.size,0);
  await page.goto(origin+'/');await click('[data-action="go:tt"]');
  assert.equal(await page.locator('#tt-maintenance-notice').count(),0);
  await page.locator('.google-button:enabled').waitFor();
@@ -413,8 +416,14 @@ async function run(){
  await waitText('.ws-summary-count','17 ulasan');
  assert.deepEqual(await fills(),Array(5).fill('24.000'));
  await click('#language');
+ // Language toggles reconnect the monitor. Wait for its real HTTP fallback
+ // before closing the WS page, rather than aborting a just-started request
+ // during WebKit document replacement. Keep the subsequent direct WS load.
+ await page.locator('.ws-monitor-indicator.is-online').waitFor();
+ await click('#back');
+ assert.equal(sseClients.size,0);
  wsRatingFixture=null;wsMonitorFixture=null;
- await page.reload();
+ await page.goto(origin+'/?page=ws');
  await page.locator('.ws-monitor-indicator.is-partial').waitFor();
  assert.equal(await page.locator('.ws-monitor-indicator').count(),1);
  assert.equal(await page.locator('.ws-monitor-indicator').evaluate(el=>getComputedStyle(el).boxShadow),'none');
@@ -424,6 +433,8 @@ async function run(){
  // Exercise the real EventSource transport and in-place DOM updates.
  sseEnabled=true;
  sseFixture={online:true,bots:{trial:'online',lifetime:'online'},processing:1,today:7,total:45,todayComplete:true};
+ await click('#back');
+ assert.equal(sseClients.size,0);
  const beforeSsePolls=calls.filter(x=>x[0]==='/api/hd/monitor/ws').length;
  await page.goto(origin+'/?page=ws');
  await page.locator('.ws-monitor-indicator.is-online').waitFor();
