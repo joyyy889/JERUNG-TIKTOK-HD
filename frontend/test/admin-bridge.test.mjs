@@ -4,6 +4,7 @@ import {createHmac, createHash, randomBytes} from 'node:crypto';
 import {once} from 'node:events';
 import express from 'express';
 import {mountHD} from '../server/routes.mjs';
+import {readFile} from 'node:fs/promises';
 import {createAdminBridge} from '../server/admin-bridge.mjs';
 
 const secret = randomBytes(32).toString('hex');
@@ -116,4 +117,17 @@ test('WS admin routes report a missing bridge instead of failing open', async t 
   });
   const response = await fetch(origin + '/api/hd/admin/ws/overview', {headers: {origin}});
   assert.equal(response.status, 503);
+});
+
+test('every live panel the admin page renders has a matching panel module', async () => {
+  const admin = await readFile(new URL('../public/admin.js', import.meta.url), 'utf8');
+  const live = await readFile(new URL('../public/admin-live.js', import.meta.url), 'utf8');
+  const page = await readFile(new URL('../public/joyniky/index.html', import.meta.url), 'utf8');
+  const indices = [...admin.matchAll(/id="live-(\d+)"/g)].map(match => Number(match[1]));
+  assert.ok(indices.length >= 5, 'the admin page must render live panels');
+  for (const index of indices) {
+    assert.ok(new RegExp(`\\b${index}:\\s*async`).test(live), `no live panel for index ${index}`);
+  }
+  // The live module has to exist before the admin script renders.
+  assert.ok(page.indexOf('admin-live.js') < page.indexOf('admin.js'), 'the live panel module must load first');
 });
