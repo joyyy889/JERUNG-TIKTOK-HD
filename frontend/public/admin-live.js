@@ -61,7 +61,7 @@
   });
 
   const panels = {
-    async overview(root, tr) {
+    0: async (root, tr) => {
       const [overview, monitor, payments] = await Promise.all([
         api('/api/hd/admin/ws/overview'),
         api('/api/hd/monitor/ws').catch(() => null),
@@ -107,7 +107,7 @@
           : `<p class="muted">${escape(tr('No requests yet.', 'Tiada permintaan lagi.'))}</p>`);
     },
 
-    async users(root, tr) {
+    2: async (root, tr) => {
       const data = await api('/api/hd/admin/ws/users?limit=50');
       const rows = (data.users || []).map(user => [
         escape(user.lid),
@@ -126,7 +126,7 @@
         tr('No users found.', 'Tiada pengguna dijumpai.'));
     },
 
-    async jobs(root, tr) {
+    3: async (root, tr) => {
       const data = await api('/api/hd/admin/ws/jobs?limit=50');
       const rows = (data.jobs || []).map(job => [
         escape(job.id),
@@ -140,7 +140,7 @@
         tr('No jobs found.', 'Tiada job dijumpai.'));
     },
 
-    async server(root, tr) {
+    4: async (root, tr) => {
       const overview = await api('/api/hd/admin/ws/overview');
       const server = overview.server || {};
       const memory = server.memory || {};
@@ -158,7 +158,7 @@
       ])) + `<p class="muted">${escape(tr('GPU workers are not provisioned; every encode runs on the host CPU.', 'Worker GPU tidak disediakan; setiap pengekodan berjalan pada CPU hos.'))}</p>`;
     },
 
-    async activity(root, tr) {
+    6: async (root, tr) => {
       const data = await api('/api/hd/admin/ws/activity?limit=50');
       const rows = (data.events || []).map(event => [
         escape(date(event.createdAt)),
