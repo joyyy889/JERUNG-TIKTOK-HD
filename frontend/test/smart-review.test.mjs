@@ -24,7 +24,7 @@ test('WS bridge: authenticated issue, preview-safe open, once-only claim and ver
   const listener=app.listen(0,'127.0.0.1');await once(listener,'listening');
   t.after(async()=>{await new Promise(r=>listener.close(r));await pool.end();await admin.query('DROP DATABASE '+database);await admin.end()});
   const origin='http://127.0.0.1:'+listener.address().port;
-  for(const path of ['001-reviews.sql','002-smart-review.sql','003-ws-review-rewards.sql'])await pool.query(await readFile(new URL('../../reviews/'+path,import.meta.url),'utf8'));
+  for(const path of ['001-reviews.sql','002-smart-review.sql','003-ws-review-rewards.sql','004-ws-review-package-upgrades.sql'])await pool.query(await readFile(new URL('../../reviews/'+path,import.meta.url),'utf8'));
   mountSmartReviews(app,{pool,publicOrigin:origin,secret,rewardsEnabled:true});
   function signed(role,action,body,{nonce=randomBytes(16).toString('hex'),ts=String(Date.now()),key=secret}={}){
     const raw=JSON.stringify(body);
@@ -70,11 +70,54 @@ test('WS bridge: authenticated issue, preview-safe open, once-only claim and ver
   assert.equal((await bridge('lifetime','rewards',{})).status,403);
   assert.equal((await bridge('trial','ack-rewards',{lids:['1234000@lid']})).status,200);
   assert.deepEqual(await (await bridge('trial','rewards',{})).json(),{lids:[]});
+  // A verified paid upgrade changes only the public badge, not review content
+  // or date. A stale lower tier and an unknown reviewer cannot alter records.
+  const previous=await (await fetch(origin+'/api/ws/reviews')).json();
+  const [trialReview]=previous.reviews.filter(x=>x.packageId==='trial');
+  const upgradedAt=Date.now()-3600000;
+  const sync={subjects:[{lid:'1234000@lid',packageId:'monthly',upgradedAt},{lid:'1234998@lid',packageId:'weekly',upgradedAt}]};
+  assert.equal((await bridge('lifetime','sync-packages',sync)).status,403);
+  assert.equal((await bridge('trial','sync-packages',{subjects:[{lid:'1234000@lid',packageId:'trial',upgradedAt}]})).status,400);
+  assert.deepEqual(await (await bridge('trial','sync-packages',sync)).json(),{synced:true,dateStored:true});
+  let after=(await (await fetch(origin+'/api/ws/reviews')).json());
+  const promoted=after.reviews.find(x=>x.id===trialReview.id);
+  assert.deepEqual(promoted,{...trialReview,packageId:'monthly',packageUpgradedAt:upgradedAt});
+  assert.equal(after.total,previous.total);
+  const [[notCreated]]=await pool.query("SELECT COUNT(*) AS count FROM review_subjects WHERE service='ws' AND subject_id='1234998@lid'");
+  assert.equal(notCreated.count,0);
+  assert.equal((await bridge('trial','sync-packages',{subjects:[{lid:'1234000@lid',packageId:'weekly',upgradedAt:upgradedAt+1000}]})).status,200);
+  after=await (await fetch(origin+'/api/ws/reviews')).json();
+  assert.equal(after.reviews.find(x=>x.id===trialReview.id).packageId,'monthly');
+  assert.equal((await bridge('trial','sync-packages',{subjects:[{lid:'1234000@lid',packageId:'lifetime',upgradedAt:upgradedAt+2000}]})).status,200);
+  after=await (await fetch(origin+'/api/ws/reviews')).json();
+  assert.deepEqual(after.reviews.find(x=>x.id===trialReview.id),{...trialReview,packageId:'lifetime',packageUpgradedAt:upgradedAt+2000});
   const payload={lid:'1234999@lid',packageId:'trial',successful:true,profileName:'Tester',callbackId:randomUUID()};
   const fresh=await (await bridge('trial','issue',payload)).json();
   await pool.query('UPDATE review_tokens SET expires_at=UTC_TIMESTAMP(3)-INTERVAL 1 SECOND');
   assert.equal((await browser('/me',fresh.token)).status,403);
   assert.equal((await browser('/opened',fresh.token,{opened:true})).status,403);
+
+  // Automatic invitations must be authenticated, above the threshold, and
+  // must never replace a pending manual link or solicit existing reviewers.
+  const auto={lid:'1234770@lid',packageId:'monthly',successful:true,successfulVideos:10,profileName:'Auto',callbackId:randomUUID()};
+  assert.equal((await bridge('trial','auto-issue',auto,{key:randomBytes(32).toString('hex')})).status,403);
+  assert.equal((await bridge('trial','auto-issue',{...auto,successfulVideos:9})).status,400);
+  assert.equal((await bridge('trial','auto-issue',{...auto,successfulVideos:'10'})).status,400);
+  assert.equal((await bridge('lifetime','auto-issue',auto)).status,400);
+  const [first,second]=await Promise.all([bridge('trial','auto-issue',auto),bridge('trial','auto-issue',{...auto,callbackId:randomUUID()})]);
+  assert.equal(first.status,200);assert.equal(second.status,200);
+  const issuedAuto=await Promise.all([first.json(),second.json()]);
+  const activeAuto=issuedAuto.find(x=>x.token);
+  assert.ok(activeAuto?.automatic);assert.equal(issuedAuto.filter(x=>x.token).length,1);
+  assert.ok(issuedAuto.some(x=>x.skipped==='active-link'));
+  assert.equal((await browser('/me',activeAuto.token)).status,200);
+  assert.equal((await browser('/me',activeAuto.token,{displayName:'Auto',rating:3,comment:'Honest'})).status,204);
+  const reviewed=await (await bridge('lifetime','auto-issue',{...auto,packageId:'lifetime',successfulVideos:20,callbackId:randomUUID()})).json();
+  assert.deepEqual(reviewed,{automatic:true,skipped:'already-reviewed'});
+  const manual={...auto,lid:'1234771@lid',callbackId:randomUUID()};
+  const existing=await (await bridge('trial','issue',manual)).json();
+  assert.deepEqual(await (await bridge('trial','auto-issue',{...manual,callbackId:randomUUID()})).json(),{automatic:true,skipped:'active-link'});
+  assert.equal((await browser('/me',existing.token)).status,200,"manual link must not be invalidated");
 });
 
 test('WS bridge: signed in-chat submit stores one editable review per user',{skip:!connection},async t=>{
@@ -108,6 +151,7 @@ test('WS bridge: signed in-chat submit stores one editable review per user',{ski
   let list=await (await fetch(origin+'/api/ws/reviews')).json();
   assert.equal(list.total,1);
   assert.equal(list.reviews[0].displayName,'Chat User');
+  const chatReviewId=list.reviews[0].id;
   assert.equal(list.reviews[0].rating,5);
   assert.equal(list.reviews[0].comment,'Great bot');
   assert.equal(list.reviews[0].packageId,'weekly');
@@ -131,6 +175,13 @@ test('WS bridge: signed in-chat submit stores one editable review per user',{ski
   assert.equal((await rewardRequest('trial','ack-rewards',{lids:[trial.lid]})).status,200);
   assert.deepEqual(await (await submit('trial',{...trial,rating:5,comment:'Edit'})).json(),{saved:true});
   assert.deepEqual(await (await rewardRequest('trial','rewards',{})).json(),{lids:[]});
+
+  // Without the additive upgrade-date migration, the old public review stays usable.
+  const fallback=await fetch(origin+'/api/ws/review-bridge/sync-packages',signed('trial','sync-packages',{subjects:[{lid:valid.lid,packageId:'monthly',upgradedAt:Date.now()-1000}]}));
+  assert.deepEqual(await fallback.json(),{synced:true,dateStored:false});
+  list=await (await fetch(origin+'/api/ws/reviews')).json();
+  assert.equal(list.reviews.find(r=>r.id===chatReviewId).packageId,'monthly');
+  assert.equal(list.reviews.find(r=>r.id===chatReviewId).packageUpgradedAt,undefined);
 
   // A failed outbox insert rolls back both the review and its subject.
   await pool.query('DROP TABLE ws_review_rewards');

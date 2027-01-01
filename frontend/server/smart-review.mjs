@@ -30,7 +30,15 @@ async function txn(pool,fn){
 export function mountSmartReviews(app,{pool,publicOrigin,secret,rewardsEnabled=false}){
   if(!readySecret(secret))return false;
   const origin=new URL(publicOrigin).origin;
-  const store=reviewStore(pool,{wsRewards:rewardsEnabled});
+  let dateReady=false,nextDateCheck=0;
+  async function packageDatesReady(){
+    if(Date.now()<nextDateCheck)return dateReady;
+    try{await rows(pool,'SELECT upgraded_at FROM ws_review_package_upgrades LIMIT 0');dateReady=true}
+    catch{dateReady=false}
+    nextDateCheck=Date.now()+60000;
+    return dateReady;
+  }
+  const store=reviewStore(pool,{wsRewards:rewardsEnabled,wsPackageDates:packageDatesReady});
   const router=express.Router();
   const limit=(n)=>rateLimit({limit:n,windowMs:60000,standardHeaders:'draft-7',legacyHeaders:false});
   router.use((_req,res,next)=>{res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex'});next()});
@@ -72,7 +80,7 @@ export function mountSmartReviews(app,{pool,publicOrigin,secret,rewardsEnabled=f
   });
   router.post('/review-bridge/:action',limit(240),express.raw({type:'application/json',limit:'8kb'}),async(req,res)=>{
     const {action}=req.params,role=req.get('x-review-role'),ts=req.get('x-review-time'),nonce=req.get('x-review-nonce');
-    if(!['issue','claim','submit','rewards','ack-rewards'].includes(action)||!['trial','lifetime'].includes(role)||
+    if(!['issue','auto-issue','sync-packages','claim','submit','rewards','ack-rewards'].includes(action)||!['trial','lifetime'].includes(role)||
       !/^\d{13}$/.test(ts||'')||Math.abs(Date.now()-Number(ts))>60000||
       !/^[0-9a-f]{32}$/.test(nonce||'')||!Buffer.isBuffer(req.body))return res.sendStatus(403);
     const raw=req.body.toString('utf8');
@@ -101,19 +109,69 @@ export function mountSmartReviews(app,{pool,publicOrigin,secret,rewardsEnabled=f
         WHERE acknowledged_at IS NULL AND lid IN (${lids.map(()=>'?').join(',')})`,lids);
       return res.json({acknowledged:true});
     }
-    if(action==='issue'){
+    if(action==='sync-packages'){
+      // BOT1 owns the shared subscription ledger. Keep the original review
+      // date/content, and accept only verified paid upgrades, never stale
+      // downgrades. Record the activation timestamp, not the sync time.
+      if(role!=='trial')return res.sendStatus(403);
+      const subjects=data.subjects;
+      if(!Array.isArray(subjects)||subjects.length<1||subjects.length>20||
+         subjects.some(s=>!s||typeof s.lid!=='string'||s.lid.length>120||normalizeLid(s.lid)!==s.lid||
+           !['weekly','monthly','lifetime'].includes(s.packageId)||
+           !Number.isSafeInteger(s.upgradedAt)||s.upgradedAt<946684800000||s.upgradedAt>Date.now()+60000)||
+         new Set(subjects.map(s=>s.lid)).size!==subjects.length)return res.sendStatus(400);
+      const rank={trial:0,weekly:1,monthly:2,lifetime:3};
+      async function sync(withDate){
+        await txn(pool,async db=>{
+          for(const {lid,packageId,upgradedAt} of subjects){
+            const [subject]=await rows(db,"SELECT package_id FROM review_subjects WHERE service='ws' AND subject_id=? FOR UPDATE",[lid]);
+            if(!subject||rank[subject.package_id]>rank[packageId])continue;
+            if(rank[subject.package_id]<rank[packageId])
+              await rows(db,"UPDATE review_subjects SET package_id=? WHERE service='ws' AND subject_id=?",[packageId,lid]);
+            if(withDate)await rows(db,`INSERT INTO ws_review_package_upgrades(subject_id,package_id,upgraded_at)
+              VALUES (?,?,?) ON DUPLICATE KEY UPDATE
+              package_id=IF(VALUES(upgraded_at)>upgraded_at,VALUES(package_id),package_id),
+              upgraded_at=GREATEST(upgraded_at,VALUES(upgraded_at))`,[lid,packageId,upgradedAt]);
+          }
+        });
+      }
+      let dateStored=await packageDatesReady();
+      if(dateStored){
+        try{await sync(true)}
+        catch(e){
+          // An additive schema/grant rollout must not break existing reviews
+          // or lose the durable activation timestamp in the bot outbox.
+          if(!['ER_NO_SUCH_TABLE','ER_TABLEACCESS_DENIED_ERROR','ER_COLUMNACCESS_DENIED_ERROR','ER_DBACCESS_DENIED_ERROR'].includes(e.code))throw e;
+          dateStored=false;dateReady=false;nextDateCheck=Date.now()+60000;
+          await sync(false);
+        }
+      }else await sync(false);
+      return res.json({synced:true,dateStored});
+    }
+    if(action==='issue'||action==='auto-issue'){
+      const automatic=action==='auto-issue';
       const {lid,packageId,callbackId,profileName}=data;
       if(typeof lid!=='string'||lid.length>120||normalizeLid(lid)!==lid||
          !validPackage('ws',packageId)||(role==='lifetime')!==(packageId==='lifetime')||
          typeof callbackId!=='string'||!uuid.test(callbackId)||data.successful!==true||
-         typeof profileName!=='string'||[...profileName].length>80)return res.sendStatus(400);
+         typeof profileName!=='string'||[...profileName].length>80||
+         (automatic&&(!Number.isSafeInteger(data.successfulVideos)||data.successfulVideos<10)))return res.sendStatus(400);
       const token=randomBytes(32).toString('base64url'),digest=hash(token);
+      let skipped=null;
       try{
-        await txn(pool,async db=>{
+        skipped=await txn(pool,async db=>{
           // Only the authenticated bot can set a package or successful-video flag.
           await rows(db,`INSERT INTO review_subjects(service,subject_id,package_id,profile_name,ws_has_success)
             VALUES ('ws',?,?,?,TRUE) ON DUPLICATE KEY UPDATE package_id=VALUES(package_id),
             profile_name=COALESCE(NULLIF(VALUES(profile_name),''),profile_name),ws_has_success=TRUE`,[lid,packageId,profileName]);
+          // Subject lock serializes automatic issuance with ordinary review
+          // transactions. Never invalidate a manual link or solicit a reviewer.
+          if(automatic){
+            const [review]=await rows(db,"SELECT 1 AS present FROM reviews WHERE service='ws' AND subject_id=? LIMIT 1 FOR UPDATE",[lid]);
+            if(review)return "already-reviewed";
+            const [active]=await rows(db,"SELECT 1 AS present FROM review_tokens WHERE service='ws' AND subject_id=? AND expires_at>UTC_TIMESTAMP(3) LIMIT 1 FOR UPDATE",[lid]);
+            if(active)return "active-link";
+          }
           await rows(db,`INSERT INTO review_tokens(service,subject_id,token_hash,expires_at)
             VALUES ('ws',?,?,UTC_TIMESTAMP(3)+INTERVAL 15 MINUTE)
             ON DUPLICATE KEY UPDATE token_hash=VALUES(token_hash),expires_at=VALUES(expires_at)`,[lid,digest]);
@@ -121,7 +179,8 @@ export function mountSmartReviews(app,{pool,publicOrigin,secret,rewardsEnabled=f
             VALUES (?,?,?,UTC_TIMESTAMP(3)+INTERVAL 15 MINUTE)`,[callbackId,role,digest]);
         });
       }catch(e){if(e.code==='ER_DUP_ENTRY')return res.sendStatus(409);throw e}
-      return res.json({token:signReviewToken(secret,token)});
+      if(skipped)return res.json({automatic:true,skipped});
+      return res.json(automatic?{automatic:true,token:signReviewToken(secret,token)}:{token:signReviewToken(secret,token)});
     }
     if(action==='submit'){
       // A second review place: the bot forwards a rating typed in the chat
