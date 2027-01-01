@@ -10,6 +10,11 @@ on:
 permissions:
   contents: read
 
+# Cancel superseded PR runs only; never cancel main/deploy runs.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -34,7 +39,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install dependencies
         timeout-minutes: 5
-        run: timeout --kill-after=10s 180s npm ci --prefix frontend
+        run: timeout --kill-after=10s 180s npm ci --prefer-offline --prefix frontend
       - name: Build frontend
         run: npm run build --prefix frontend
       - name: Verify production client asset build
@@ -76,7 +81,7 @@ jobs:
         timeout-minutes: 5
         run: |
           for attempt in 1 2; do
-            if timeout --kill-after=10s 120s npm install --prefix "$RUNNER_TEMP/jerung-browser" --no-package-lock "playwright@$PLAYWRIGHT_VERSION"; then exit 0; fi
+            if timeout --kill-after=10s 120s npm install --prefer-offline --prefix "$RUNNER_TEMP/jerung-browser" --no-package-lock "playwright@$PLAYWRIGHT_VERSION"; then exit 0; fi
             if [ "$attempt" -eq 2 ]; then exit 1; fi
             sleep 5
           done

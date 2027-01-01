@@ -134,6 +134,80 @@ iosGuide.addEventListener('close', () => {
 });
 window.addEventListener('pagehide', () => iosGuide.close());
 
+
+const trialRules = $('ws-trial-rules');
+// Official group invitation shared by BOT 1; the bot still verifies membership.
+const wsOfficialGroup = 'https://chat.whatsapp.com/JVcWdLt2meMFYaLkqNhHyg?s=cl&p=i&iam=2';
+let trialTutorialReturn = false;
+function trialReturnButton() {
+  return trialTutorialReturn ? btn(tr('Back to Free Trial rules','Kembali ke peraturan Free Trial'),'trialRules','trial-return wide') : '';
+}
+function openTrialRules(trigger) {
+  if (page !== 'ws' || trialRules.open || iosGuide.open) return;
+  pkg = ''; contactDevice = '';
+  $('contact').hidden = true;
+  trialRules.innerHTML = `<div class="trial-rules-head">
+    <h2 id="ws-trial-rules-title" tabindex="-1" autofocus>${tr('Before you start','Sebelum anda mula')}</h2>
+    <button type="button" class="trial-rules-close" data-trial-close aria-label="${tr('Close rules','Tutup peraturan')}">×</button>
+  </div>
+  <ol class="trial-rules-list">
+    <li><h3>${tr('Join our official group','Sertai group rasmi kami')}</h3>
+      <p>${tr('You must be a member of our official WhatsApp group to use the free trial.','Anda wajib berada dalam group WhatsApp rasmi untuk menggunakan Free Trial.')}</p>
+      <a class="trial-group-link" href="${esc(wsOfficialGroup)}" target="_blank" rel="noopener noreferrer">${tr('Join Official Group','Sertai Group Rasmi')}</a>
+    </li>
+    <li><h3>${tr('Read the group description','Baca description group')}</h3>
+      <p>${tr('Read all instructions carefully.','Baca semua arahan dengan teliti.')}</p>
+      <p class="trial-bot-note">${tr('The bot’s WhatsApp number is in the group description.','Nombor WhatsApp bot ada dalam description group.')}</p>
+    </li>
+    <li><h3>${tr('Watch the video tutorial','Tonton video tutorial')}</h3>
+      <p>${tr('Watching the tutorial is mandatory before using the bot.','Wajib tonton video tutorial sebelum menggunakan bot.')}</p>
+      <button type="button" class="trial-tutorial-link" data-trial-tutorial>${tr('Watch Video Tutorial','Tonton Video Tutorial')}</button>
+    </li>
+    <li><h3>${tr('Need help?','Perlukan bantuan?')}</h3>
+      <p>${tr('For any questions, contact an admin in the official WhatsApp group.','Sebarang pertanyaan, hubungi admin dalam group WhatsApp rasmi.')}</p>
+    </li>
+  </ol>
+  <label class="trial-rules-agreement"><input type="checkbox" id="ws-trial-agreement">
+    <span>${tr('I have joined the group, read the description and watched the tutorial.','Saya sudah sertai group, baca description dan tonton tutorial.')}</span>
+  </label>
+  <button type="button" class="trial-rules-continue" data-trial-continue disabled>${tr('Continue to Free Trial','Teruskan ke Free Trial')}</button>`;
+  trigger?.focus({preventScroll:true});
+  trialRules.showModal();
+  trialRules.scrollTop = 0;
+  $('ws-trial-rules-title').focus({preventScroll:true});
+}
+trialRules.addEventListener('change', event => {
+  if (event.target.id === 'ws-trial-agreement') {
+    trialRules.querySelector('[data-trial-continue]').disabled = !event.target.checked;
+  }
+});
+trialRules.addEventListener('click', event => {
+  if (event.target.closest('[data-trial-close]')) { trialRules.close(); return; }
+  if (event.target.closest('[data-trial-tutorial]')) {
+    trialRules.close();
+    if (page !== 'ws') return;
+    trialTutorialReturn = true;
+    const howSection = $('how');
+    if (!howSection.querySelector('.trial-return')) howSection.insertAdjacentHTML('beforeend', trialReturnButton());
+    const heading = howSection.querySelector('h2');
+    heading.tabIndex = -1;
+    heading.focus({preventScroll:true});
+    howSection.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});
+    return;
+  }
+  const next = event.target.closest('[data-trial-continue]');
+  if (!next || next.disabled || page !== 'ws' || !$('ws-trial-agreement').checked) return;
+  trialRules.close();
+  trialTutorialReturn = false;
+  $('how')?.querySelector('.trial-return')?.remove();
+  pkg = 'Trial'; contactDevice = '';
+  contact();
+  const heading = $('contact').querySelector('h2');
+  heading.tabIndex = -1;
+  heading.focus({preventScroll:true});
+});
+window.addEventListener('pagehide', () => trialRules.close());
+
 function how() {
   const android = device === 'Android';
   const steps = android ? [
@@ -162,6 +236,7 @@ function how() {
     )}</p>` : ''}
     <div class="tile">${tr('Do not save to Gallery, re-edit, add music or mention/tag people.','Jangan simpan ke Galeri, edit semula, tambah lagu atau mention/tag individu.')}${android?'<br>'+tr('Do not complete the download.','Jangan muat turun sehingga habis.'):''}</div>
     <button type="button" id="watch-${device.toLowerCase()}" class="btn wide" aria-haspopup="dialog" aria-controls="ios-guide">${tr('Watch Tutorial','Tonton Tutorial')}</button>
+    ${trialReturnButton()}
     <p class="ws-guide-limits muted">${tr('Package limits per video', 'Had setiap video mengikut pakej')} · ${packageLimits}</p>
   `, 'how');
 }
@@ -400,9 +475,9 @@ function contact(scroll = true) {
   if (scroll) el.scrollIntoView({behavior: 'smooth', block: 'start'});
 }
 function showPolicy(scroll=true){let p=$('policy');p.hidden=false;let scope=page==='ws'?'ws':'tt';p.innerHTML=`<div class="row"><h2>${policy==='terms'?tr('Terms & Conditions','Terma & Syarat'):policy==='privacy'?tr('Privacy Policy','Polisi Privasi'):tr('How It Works','Cara Penggunaan')}</h2>${btn('×','closePolicy')}</div>`+(window.POLICIES?.[scope]?.[policy]?.[lang]||unavailable());if(scroll)p.scrollIntoView({behavior:'smooth',block:'start'})}
-function navigate(v){if(page==='checker')clearChecker();if(page==='tt'&&v!=='tt'&&jobStage!=='idle'){stopJob();jobStage='idle'}observer?.disconnect();comparisonVisibility=null;activeCompare=false;manualSplit=null;compareTime=0;playing=!matchMedia('(prefers-reduced-motion: reduce)').matches;pkg='';pay='';policy='';page=v;render();window.scrollTo(0,0)}
+function navigate(v){if(trialRules.open)trialRules.close();trialTutorialReturn=false;if(page==='checker')clearChecker();if(page==='tt'&&v!=='tt'&&jobStage!=='idle'){stopJob();jobStage='idle'}observer?.disconnect();comparisonVisibility=null;activeCompare=false;manualSplit=null;compareTime=0;playing=!matchMedia('(prefers-reduced-motion: reduce)').matches;pkg='';pay='';policy='';page=v;render();window.scrollTo(0,0)}
 document.addEventListener('input',e=>{if(tiktokMaintenanceActive())return;let t=e.target;if(t.id==='auditReviewText'&&auditMode){auditText=t.value;document.querySelector('[data-action="auditSubmit"]').disabled=!auditStars||!auditText.trim()}if(t.id==='payName')paymentName=t.value;if(t.id==='payPhone')paymentPhone=t.value;if(t.id==='link'){checkerLink=t.value;clearChecker()}});document.addEventListener('change',e=>{if(tiktokMaintenanceActive())return;let t=e.target;if(t.name==='codecMode'){if(localEnabled()&&!auditBusy()&&['original','optimized'].includes(t.value)&&(t.value==='original'||localCaps()?.optimized)){codecMode=t.value;updateUpload()}return}if(t.id==='simulateError')jobFail=t.checked;if(t.id==='target')target=t.value;if(t.id==='receipt'){paymentReceipt=t.files[0]||null;$('receiptName').textContent=paymentReceipt?.name||''}if(t.id!=='videoFile')return;let f=t.files[0];if(!f)return;uploadError='';if(!/\.(mp4|mov)$/i.test(f.name)||!validSize(f.size,packageId())){uploadError=tr('Choose a non-empty MP4 or MOV up to ','Pilih MP4 atau MOV yang tidak kosong sehingga ')+packageLimit()+'.';$('meta').textContent=uploadError;updateUpgradeHint(f.size);t.value='';return}if(auditBusy())return;if(jobStage!=='idle'){stopJob();jobStage='idle'}if(url)URL.revokeObjectURL(url);file=f;codecMode='original';sample=false;meta=null;mediaInfo=null;url=URL.createObjectURL(f);render()});
-document.addEventListener('click',e=>{if(tiktokMaintenanceActive()&&e.target.closest('.tt-maintenance-locked')){e.preventDefault();return;}if(e.target.closest('#changeVideo')){if(!auditBusy())document.getElementById('videoFile')?.click();return}let b=e.target.closest('[data-action]');if(!b||b.disabled)return;let [a,v]=b.dataset.action.split(':');if(a==='auditPackage'&&auditMode&&auditAccount&&!auditBusy()&&['trial','monthly','lifetime'].includes(v)){auditPackage=v;if(v==='trial'&&['1440p','2160p'].includes(target))target='1080p';const r=auditReviews[v];auditStars=r?.stars||0;auditText=r?.text||'';auditEditing=!r;if(file&&!validSize(file.size,v)){resetJob(true)}else render()}else if(a==='auditReset'&&auditMode&&!auditBusy()){auditUsed=auditSuccess=auditFirst=auditStars=0;auditPackage='trial';target='1080p';auditText='';auditReviews={};auditEditing=true;resetJob(true)}else if(a==='auditStar'&&auditMode&&auditAccount&&auditSuccess>0){auditStars=Number(v);refreshAuditPanels()}else if(a==='auditSubmit'&&auditMode&&auditAccount&&auditSuccess>0&&auditStars>=1&&auditStars<=5&&auditText.trim()){auditReviews[auditPackage]={stars:auditStars,text:auditText.trim()};auditEditing=false;refreshAuditPanels()}else if(a==='auditEdit'&&auditMode&&auditAccount&&auditSuccess>0){auditEditing=true;refreshAuditPanels()}else if(a==='googleAudit'&&auditMode){auditAccount=true;render()}else if(a==='googleOut'&&auditMode){auditAccount=false;render()}else if(a==='sample'&&auditMode){sample=true;file={name:'Sample_Video.mp4',size:48200000};meta={w:1080,h:1920,d:32};mediaInfo={videoCodec:'HEVC / H.265',fps:60,range:'HDR',audio:'AAC',sample:true};render()}else if(a==='startJob')startJob();else if(a==='retryJob'){jobFail=false;startJob()}else if(a==='cancelJob')resetJob();else if(a==='resetJob')resetJob(true);else if(a==='demoDownload'){if($('jobNotice'))$('jobNotice').textContent=tr('Audit only — no processed file was generated.','Audit sahaja — tiada fail output dijana.')}else if(a==='go')navigate(v);else if(a==='device'){device=v;render()}else if(a==='method'){method=v;render()}else if(a==='contact'){pkg=v;contactDevice='';contact()}else if(a==='cd'){contactDevice=v;contact(false)}else if(a==='closeContact'){pkg='';$('contact').hidden=true}else if(a==='music'){music=!music;b.classList.toggle('on',music);b.setAttribute('aria-checked',String(music));b.nextElementSibling.textContent=music?'ON':'OFF';audioState()}else if(a==='tryTrial'){
+document.addEventListener('click',e=>{if(tiktokMaintenanceActive()&&e.target.closest('.tt-maintenance-locked')){e.preventDefault();return;}if(e.target.closest('#changeVideo')){if(!auditBusy())document.getElementById('videoFile')?.click();return}let b=e.target.closest('[data-action]');if(!b||b.disabled)return;let [a,v]=b.dataset.action.split(':');if(a==='auditPackage'&&auditMode&&auditAccount&&!auditBusy()&&['trial','monthly','lifetime'].includes(v)){auditPackage=v;if(v==='trial'&&['1440p','2160p'].includes(target))target='1080p';const r=auditReviews[v];auditStars=r?.stars||0;auditText=r?.text||'';auditEditing=!r;if(file&&!validSize(file.size,v)){resetJob(true)}else render()}else if(a==='auditReset'&&auditMode&&!auditBusy()){auditUsed=auditSuccess=auditFirst=auditStars=0;auditPackage='trial';target='1080p';auditText='';auditReviews={};auditEditing=true;resetJob(true)}else if(a==='auditStar'&&auditMode&&auditAccount&&auditSuccess>0){auditStars=Number(v);refreshAuditPanels()}else if(a==='auditSubmit'&&auditMode&&auditAccount&&auditSuccess>0&&auditStars>=1&&auditStars<=5&&auditText.trim()){auditReviews[auditPackage]={stars:auditStars,text:auditText.trim()};auditEditing=false;refreshAuditPanels()}else if(a==='auditEdit'&&auditMode&&auditAccount&&auditSuccess>0){auditEditing=true;refreshAuditPanels()}else if(a==='googleAudit'&&auditMode){auditAccount=true;render()}else if(a==='googleOut'&&auditMode){auditAccount=false;render()}else if(a==='sample'&&auditMode){sample=true;file={name:'Sample_Video.mp4',size:48200000};meta={w:1080,h:1920,d:32};mediaInfo={videoCodec:'HEVC / H.265',fps:60,range:'HDR',audio:'AAC',sample:true};render()}else if(a==='startJob')startJob();else if(a==='retryJob'){jobFail=false;startJob()}else if(a==='cancelJob')resetJob();else if(a==='resetJob')resetJob(true);else if(a==='demoDownload'){if($('jobNotice'))$('jobNotice').textContent=tr('Audit only — no processed file was generated.','Audit sahaja — tiada fail output dijana.')}else if(a==='go')navigate(v);else if(a==='device'){device=v;render()}else if(a==='method'){method=v;render()}else if(a==='trialRules'){openTrialRules(b)}else if(a==='contact'){if(page==='ws'&&v==='Trial')openTrialRules(b);else{pkg=v;contactDevice='';contact()}}else if(a==='cd'){contactDevice=v;contact(false)}else if(a==='closeContact'){pkg='';$('contact').hidden=true}else if(a==='music'){music=!music;b.classList.toggle('on',music);b.setAttribute('aria-checked',String(music));b.nextElementSibling.textContent=music?'ON':'OFF';audioState()}else if(a==='tryTrial'){
   const entry = document.querySelector('.google-entry') || $('uploadPanel');
   entry.tabIndex = -1;
   entry.focus({preventScroll:true});
