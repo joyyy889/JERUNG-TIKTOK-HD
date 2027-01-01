@@ -95,7 +95,7 @@ additive tables:
 Apply the schema with the migration identity, never as the application user:
 
 ```
-reviews/004-tt-accounts.sql
+reviews/005-tt-accounts.sql
 ```
 
 The Phase 3 session tables are applied in staging only, in this order:
