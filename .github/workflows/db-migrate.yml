@@ -28,8 +28,17 @@ jobs:
         env:
           FILE: ${{ inputs.file || 'reviews/004-ws-review-package-upgrades.sql' }}
         run: |
-          if ! [[ "$FILE" =~ ^reviews/[A-Za-z0-9._-]+\.sql$ ]]; then
-            echo "Migration must be a reviews/<name>.sql file" >&2
+          # Only the additive review migrations and the two Phase 3 session
+          # tables may be applied. Everything else stays out of reach.
+          allowed=false
+          if [[ "$FILE" =~ ^reviews/[A-Za-z0-9._-]+\.sql$ ]]; then
+            allowed=true
+          fi
+          if [[ "$FILE" =~ ^frontend/server/local-sessions(-monitor)?\.sql$ ]]; then
+            allowed=true
+          fi
+          if [[ "$allowed" != true ]]; then
+            echo "Migration must be a reviews/<name>.sql or a Phase 3 session file" >&2
             exit 1
           fi
           test -f "$FILE"
