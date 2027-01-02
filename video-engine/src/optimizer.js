@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { access, mkdir, mkdtemp, rename, rm, stat } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { patchKilatFrame, measureKilatFrame } from './kilatframe.js';
@@ -420,11 +420,69 @@ async function finalizeNova(input, output, before) {
     localDecodePassed: true, tiktokVerification: 'not-tested-for-this-output' } };
 }
 
+// Native post-conversion entry point only. The browser worker has a separate
+// WebCodecs implementation and must not be silently routed through this helper.
+export async function finalizeJerungV14(input, output, before) {
+  const worker = fileURLToPath(new URL('./new-jerung-v14/new_jerung.py', import.meta.url));
+  const reportFile = output + '.validation.json';
+  if (audioStreams(before).length !== 1 || primaryVideo(before)?.codec_name !== 'hevc') {
+    throw new Error('V1.4 requires unpatched HEVC with one original audio track');
+  }
+  await run(process.env.PYTHON_PATH || 'python3', [worker, input, output, '--report', reportFile]);
+  const report = JSON.parse(await readFile(reportFile, 'utf8'));
+  const v = report.validation;
+  const checks = ['strict_video_decode', 'strict_all_audio_decode', 'source_decoded_picture_hashes_match',
+    'base_video_packets_pts_dts_flags_match', 'indexed_primary_hashes_match_base',
+    'presented_primary_pcm_match_view', 'aux_pcm_equal', 'shared_aux_ranges'];
+  if (report.engine !== 'NEW JERUNG' || report.version !== '1.4.0' || report.status !== 'PASS' ||
+      checks.some(key => v?.[key] !== true) ||
+      !Number.isSafeInteger(v.video_frame_count) || v.video_frame_count <= 0 ||
+      report.aux?.tail_samples !== 18 || report.unreferenced?.extra_silence_bytes !== 6 ||
+      report.output?.mdat_count !== 1 || report.output?.tracks?.length !== 4) {
+    throw new Error('NEW JERUNG V1.4 validation failed');
+  }
+  const final = await probe(output);
+  const source = primaryVideo(before), target = primaryVideo(final);
+  const audios = audioStreams(final);
+  if (!target || target.codec_name !== source.codec_name || target.width !== source.width ||
+      target.height !== source.height || audios.length !== 3 ||
+      audios.map(a => Number(a.sample_rate)).join(',') !== '44100,48000,48000' ||
+      audios.map(a => a.id).join(',') !== '0x4,0x2,0x3' ||
+      !near(parseRate(source.avg_frame_rate), parseRate(target.avg_frame_rate), 0.01)) {
+    throw new Error('NEW JERUNG V1.4 output stream mismatch');
+  }
+  for (const field of ['profile', 'pix_fmt', 'color_range', 'color_space', 'color_transfer', 'color_primaries']) {
+    if (source[field] !== target[field]) throw new Error('V1.4 changed converted video ' + field);
+  }
+  // Check the original converted presentation against the published file, not
+  // merely against V1.4's internal normalization/remux intermediate.
+  const [a,b] = await Promise.all([trackPackets(input,source.index),trackPackets(output,target.index)]);
+  verifyVideoTimeline(a,b,0.0000021,false);
+  for (const [i, packet] of a.entries()) {
+    for (const key of ['pts_time','dts_time','duration_time']) {
+      if (packet[key] === undefined && b[i][key] === undefined) continue;
+      const drift = Number(b[i][key]) - Number(packet[key]);
+      if (!Number.isFinite(drift) || Math.abs(drift) > 0.0000021)
+        throw new Error('V1.4 changed converted video ' + key + ' at packet ' + i);
+    }
+  }
+  const rotation = stream => stream.side_data_list?.find(x => Number.isFinite(x.rotation))?.rotation ?? 0;
+  if (rotation(source) !== rotation(target)) throw new Error('V1.4 changed converted display rotation');
+  if (b.length !== v.video_frame_count) throw new Error('V1.4 frame count mismatch');
+  return { patch: { engine: report.engine, version: report.version, status: report.status,
+    video: report.video, primary: report.primary, aux: report.aux, unreferenced: report.unreferenced,
+    validation: v, elapsedSeconds: report.elapsed_seconds },
+    final, integrity: { videoDecodedFrameHashesMatch: true,
+      normalizedVideoPacketHashesMatch: true, videoTimelineMatch: true, videoConfigMatch: true,
+      videoFrameCount: v.video_frame_count, sharedAudio: true, localDecodePassed: true,
+      tiktokVerification: 'not-tested-for-this-output' } };
+}
+
 export async function optimizeVideo(input, output, { method = 'jerung', resolution, kilatframe: requestedVariant } = {}) {
   if (!['jerung', 'hdr', 'resize'].includes(method)) throw new Error(`Unknown processing method: ${method}`);
   // V0 is a legacy alias for Nova; other experimental variants cannot be routed.
   if (requestedVariant !== undefined && requestedVariant !== 'V0') {
-    throw new Error('KilatFrame routing disabled; Nova V3.1 is the only active formula');
+    throw new Error(method === 'jerung' ? 'KilatFrame routing disabled; Nova V3.1 is the only active formula' : 'KilatFrame routing disabled; HDR and resize use NEW JERUNG V1.4');
   }
   const inputPath = path.resolve(input);
   const outputPath = path.resolve(output);
@@ -506,10 +564,10 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
         const drift = (clock(coreAudio) - clock(coreVideo)) - (clock(audio) - clock(source));
         if (!Number.isFinite(drift) || Math.abs(drift) > syncTolerance) throw new Error('Transformed original A/V sync changed');
       }
-      const publishPath = path.join(tempDir, 'nova.mp4');
-      const { patch, integrity, final } = await finalizeNova(tempPath, publishPath, core);
+      const publishPath = path.join(tempDir, 'jerung-v14.mp4');
+      const { patch, integrity, final } = await finalizeJerungV14(tempPath, publishPath, core);
       // Check the intentionally transformed video against its source, not the
-      // padded Nova container duration.
+      // padded V1.4 container duration.
       const videoTimed = info => ({ ...info, format: { ...info.format, duration: primaryVideo(info).duration ?? info.format.duration } });
       const properties = validatePreservedProperties(videoTimed(before), videoTimed(core), target);
       const video = primaryVideo(final);
@@ -519,7 +577,7 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
       const outputBytes = (await stat(publishPath)).size;
       await rename(publishPath, outputPath);
       return { success: true, method, mode, encoder, bitrate, settings, audioMode: copyAudio ? 'copy' : 'aac-lc',
-        output: outputPath, outputBytes, properties, patch, integrity };
+        output: outputPath, outputBytes, properties, patch, integrity, postProcessingAudioMode: 'v14-primary-and-shared-aux' };
     }
     const { patch, integrity, final } = await finalizeNova(inputPath, tempPath, before);
     const source = primaryVideo(before);

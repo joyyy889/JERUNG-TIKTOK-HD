@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>JERUNG V1.4 isolated WASM parity lab (not production)</title>
+<script type="module">
+window.runCandidate=(input)=>new Promise(resolve=>{
+  const worker=new Worker('./worker.mjs',{type:'module'});
+  const finish=(v)=>{clearTimeout(timeout);worker.terminate();resolve(v)};
+  const timeout=setTimeout(()=>finish({type:'error',message:'WASM parity lab timed out'}),180000);
+  worker.onerror=e=>finish({type:'error',message:e.message});
+  worker.onmessage=({data})=>finish(data);
+  worker.postMessage({input},[input]);
+});
+</script>

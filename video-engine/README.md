@@ -1,12 +1,12 @@
 # JERUNG TIKTOK HD — video engine
 
-## Active HQ formula — Nova V3.1 only
+## Native HQ formula routing — V1.4 draft integration
 
-- AVC and HEVC preserve the original video packets, timing, codec configuration, resolution, FPS, HDR and Dolby Vision signaling; mismatches fail closed.
+- Jerung Method (Nova V3.1) AVC and HEVC preserve the original video packets, timing, codec configuration, resolution, FPS, HDR and Dolby Vision signaling; mismatches fail closed.
 - Input requires one AVC/HEVC video and one stereo AAC track. The original AAC samples and presentation timeline are retained. 48 kHz AAC-LC uses direct packet reuse; 44.1 kHz AAC uses one normalized 48 kHz auxiliary encode, shared by two tracks. Both use the same 17-packet V3.1 tail.
-- HDR and Upscale retain their existing transform encoders and apply Nova V3.1 to the transformed core. Compatible 44.1/48 kHz stereo AAC-LC is copied during the transform; other audio is normalized.
-- V2 and KilatFrame are inactive R&D code, not fallbacks. Explicit V0 is a compatibility alias for V3.1; other variants are rejected. No environment setting can select another patch.
-- Python 3, FFmpeg and FFprobe must be installed. All three audio tracks and video must decode locally. TikTok playback and delivered quality still need actual uploads.
+- Native HDR and Upscale retain their existing transform encoders and apply NEW JERUNG MDAT V1.4 once to the unpatched transformed core. Compatible 44.1/48 kHz stereo AAC-LC is copied during the transform; other audio is normalized. V1.4 then prepares one 44.1 kHz primary, codes one shared 48 kHz AUX sequence, and runs the authoritative validation. The browser candidate is isolated, not active (see [WASM parity lab](wasm-v14/README.md)).
+- V2 and KilatFrame are inactive R&D code, not fallbacks. Explicit V0 remains a compatibility alias for Jerung Method; other variants are rejected. No environment setting can select another patch.
+- Python 3, FFmpeg and FFprobe must be installed. For native HDR/resize also install `python3 -m pip install -r video-engine/src/new-jerung-v14/requirements.txt`. All three audio tracks and video must decode locally. TikTok playback and delivered quality still need actual uploads.
 
 ```bash
 npm --prefix video-engine run optimize -- input.mov output.mp4 --method jerung
@@ -26,7 +26,7 @@ npm run optimize -- input.mov output.mp4 --method hdr
 
 - SDR is converted in linear light to BT.2020 PQ with SDR reference white mapped to approximately 203 nits. Untagged SDR defaults to limited-range BT.709.
 - PQ and HLG use the Smart HDR profile, with a 10% linear-light lift as the initial tuning. HLG uses a 1,000-nit nominal display reference. Dolby Vision and HDR10+ are outside this profile.
-- Output is HEVC Main 10, BT.2020 PQ, standard MP4 with `hvc1` and faststart, with shared Nova V3.1 finalization.
+- Output is HEVC Main 10, BT.2020 PQ, standard MP4 with `hvc1` and faststart, with native NEW JERUNG V1.4 finalization.
 - The worker needs FFmpeg built with `zscale`/libzimg and `hevc_nvenc`, and a supported NVIDIA GPU and driver. Color filtering uses the worker CPU and HEVC encoding uses NVENC. For local testing, set `JERUNG_HDR_ENCODER=libx265` explicitly.
 
 Cloud worker provisioning and frontend job dispatch are handled by the application.
@@ -49,17 +49,16 @@ npm run optimize -- input.mov output.mp4 --method resize --resolution 2k
 The preset fits the source display aspect ratio inside the selected bounds, with
 even dimensions and square pixels. The worker upscales or downscales with FFmpeg
 Lanczos scaling on the CPU, then encodes with NVIDIA NVENC. Output is HEVC MP4
-with `hvc1`, faststart and shared Nova V3.1 finalization. PQ and HLG retain their color signaling in Main 10.
+with `hvc1`, faststart and native NEW JERUNG V1.4 finalization. PQ and HLG retain their color signaling in Main 10.
 Use `JERUNG_RESIZE_ENCODER=libx265` for local testing.
 
-## Shared Nova V3.1 finalization
+## Native V1.4 post-conversion finalization
 
 HDR and resize encode once with the existing adaptive bitrate, half-second GOP
 target and zero B-frames. Resize scales the source-based bitrate estimate by
 the target-to-source pixel ratio. Presentation timestamps and A/V sync are checked
-against the source; the Nova patch must preserve the resulting video exactly.
-A validated Nova output can be used as a transform input; duplicate auxiliary tracks
-are not re-encoded. Unsupported or invalid inputs fail without a different patch.
+against the source; V1.4 preserves decoded pictures and normalized coded samples, removes only verified redundant HEVC parameter sets, and validates every audio stream and MP4 reference.
+A previously validated three-track output may be used as a new transform input; old shared AUX tracks are discarded by the existing transform logic and V1.4 runs once on the new two-track HEVC core. Unsupported or invalid inputs fail without a different patch. No production client or server route is changed.
 
 ## Historical R&D profiles (inactive)
 
@@ -175,7 +174,7 @@ strict. Large Nova outputs use a bounded extended probe when the initial probe
 does not reach the original AAC track. Existing HDR/resize GPU defaults remain
 unchanged; local CPU testing uses the documented `libx265` overrides.
 
-A reused 1080p60 sample (330 frames, 48 kHz AAC) was validated using the prior
+Historical Nova V3.1 results (before this draft integration): a reused 1080p60 sample (330 frames, 48 kHz AAC) was validated using the prior
 HDR, 2K and 4K encoded video packets plus the original AAC packets, recovered by
 stream copy. All outputs preserved their transformed video packet hashes and
 original 261 AAC samples, exact presentation timestamps and A/V sync; all three

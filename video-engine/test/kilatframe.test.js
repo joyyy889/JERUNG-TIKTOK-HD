@@ -74,7 +74,7 @@ test('Nova V3.1 preserves H.264 frame count and native HEVC configuration throug
   }finally{await rm(dir,{recursive:true,force:true});}
 });
 
-test('HDR and Upscale publish validated Nova V3.1 outputs after one transform encode', { skip: !canTest }, async () => {
+test('Native HDR and Upscale publish validated V1.4 outputs after one transform encode', { skip: !canTest }, async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'jerung-transform-v4-'));
   const hdrEncoder = process.env.JERUNG_HDR_ENCODER;
   const resizeEncoder = process.env.JERUNG_RESIZE_ENCODER;
@@ -102,15 +102,17 @@ test('HDR and Upscale publish validated Nova V3.1 outputs after one transform en
       assert.equal(video.color_primaries, 'bt2020');
       assert.equal(video.pix_fmt, 'yuv420p10le');
       assert.equal(video.has_b_frames, 0);
-      assert.equal(audio.sample_rate, '48000');
+      assert.equal(audio.sample_rate, '44100');
       assert.equal(audio.channel_layout, 'stereo');
       assert.equal(result.settings.gopFrames, 15);
-      assert.equal(result.integrity.videoPacketHashesMatch, true);
+      assert.equal(result.integrity.normalizedVideoPacketHashesMatch, true);
       assert.equal(result.integrity.videoFrameCount, Number(video.nb_frames));
       assert.equal(result.integrity.localDecodePassed, true);
-      assert.equal(result.patch.formulaVersion, 3.1);
-      assert.equal(result.patch.silenceTailSamples, 17);
-      assert.equal(result.patch.originalAudioPreserved, true);
+      assert.equal(result.patch.version, '1.4.0');
+      assert.equal(result.patch.aux.tail_samples, 18);
+      assert.equal(result.patch.validation.indexed_primary_hashes_match_base, true);
+      assert.equal(result.patch.validation.strict_all_audio_decode, true);
+      assert.equal(result.patch.unreferenced.extra_silence_bytes, 6);
       assert.equal(streams.filter(s => s.codec_type === 'audio').length, 3);
     }
     const silent = path.join(dir, 'silent.mp4');

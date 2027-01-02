@@ -126,6 +126,35 @@ jobs:
           OCEAN_BROWSER: ${{ matrix.browser }}
         run: NODE_PATH="$RUNNER_TEMP/jerung-browser/node_modules" node frontend/browser-tests/client-native.cjs
 
+      # Isolated candidate diagnostics, never an activation path. Reuse the
+      # Chromium binary already installed above; no extra browser download.
+      - uses: actions/setup-python@v5
+        if: matrix.browser == 'chromium'
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: video-engine/src/new-jerung-v14/requirements.txt
+      - uses: actions/cache@v4
+        if: matrix.browser == 'chromium'
+        with:
+          path: ~/.cache/jerung-v14-wheels
+          key: jerung-v14-wheels-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('video-engine/wasm-v14/package-lock.json') }}
+      - name: Prepare isolated V1.4 WASM parity lab
+        if: matrix.browser == 'chromium'
+        timeout-minutes: 6
+        run: |
+          python -m pip install --disable-pip-version-check --retries 2 --timeout 30 -r video-engine/src/new-jerung-v14/requirements.txt
+          timeout --kill-after=10s 180s npm ci --prefer-offline --prefix video-engine/wasm-v14
+          mkdir -p ~/.cache/jerung-v14-wheels
+          shopt -s nullglob
+          for wheel in ~/.cache/jerung-v14-wheels/*.whl; do cp "$wheel" video-engine/wasm-v14/node_modules/pyodide/; done
+          timeout --kill-after=10s 120s node video-engine/wasm-v14/prepare-runtime.mjs
+          for wheel in video-engine/wasm-v14/node_modules/pyodide/*.whl; do cp "$wheel" ~/.cache/jerung-v14-wheels/; done
+      - name: Record V1.4 browser WASM parity evidence (not activation)
+        if: matrix.browser == 'chromium'
+        timeout-minutes: 6
+        run: npm test --prefix video-engine/wasm-v14
+
   video-engine:
     runs-on: ubuntu-latest
     steps:
@@ -143,6 +172,17 @@ jobs:
           ffmpeg -version
           ffprobe -version
           python3 --version
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: video-engine/src/new-jerung-v14/requirements.txt
+      - name: Install pinned standalone V1.4 dependencies
+        timeout-minutes: 3
+        run: python -m pip install --disable-pip-version-check --retries 2 --timeout 30 -r video-engine/src/new-jerung-v14/requirements.txt
+      - name: Standalone V1.4 unit checks
+        timeout-minutes: 2
+        run: python video-engine/src/new-jerung-v14/test_engine.py
       - name: Run video engine regressions
         timeout-minutes: 10
         run: npm test --prefix video-engine
