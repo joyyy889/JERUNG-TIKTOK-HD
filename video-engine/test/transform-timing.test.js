@@ -11,7 +11,7 @@ async function packets(file,type){
  const {stdout}=await run('ffprobe',['-v','error','-select_streams',type,'-show_packets','-show_data_hash','sha256','-show_entries','packet=pts_time,dts_time,duration_time,data_hash','-of','json',file]);
  return JSON.parse(stdout).packets.map(({side_data_list,...p})=>p);
 }
-test('fractional video start, full range and original AAC survive HDR and resize Nova V3.1', {skip:!available},async()=>{
+test('fractional video start and full range survive native V1.4 HDR/resize; Jerung stays Nova V3.1', {skip:!available},async()=>{
  const dir=await mkdtemp(path.join(tmpdir(),'nova-transform-clock-')), input=path.join(dir,'input.mp4');
  const hdr=process.env.JERUNG_HDR_ENCODER,resize=process.env.JERUNG_RESIZE_ENCODER;
  process.env.JERUNG_HDR_ENCODER=process.env.JERUNG_RESIZE_ENCODER='libx265';
@@ -25,9 +25,19 @@ test('fractional video start, full range and original AAC survive HDR and resize
   const original=await packets(input,'a:0'),video=await packets(input,'v:0');
   for(const method of ['jerung','hdr','resize']){
    const out=path.join(dir,method+'.mp4'),result=await optimizeVideo(input,out,{method,...(method==='resize'?{resolution:'hd'}:{})});
-   assert.equal(result.patch.formulaVersion,3.1);assert.equal(result.patch.silenceTailSamples,17);
-   assert.equal(result.patch.originalAudioPreserved,true);assert.equal(result.integrity.localDecodePassed,true);
-   assert.deepEqual(await packets(out,'a:0'),original);
+   assert.equal(result.integrity.localDecodePassed,true);
+   if(method==='jerung'){
+    assert.equal(result.patch.formulaVersion,3.1);assert.equal(result.patch.silenceTailSamples,17);
+    assert.equal(result.patch.originalAudioPreserved,true);
+    assert.deepEqual(await packets(out,'a:0'),original);
+   }else{
+    assert.equal(result.patch.engine,'NEW JERUNG');assert.equal(result.patch.version,'1.4.0');
+    assert.equal(result.patch.aux.tail_samples,18);assert.equal(result.patch.unreferenced.extra_silence_bytes,6);
+    assert.equal(result.patch.validation.indexed_primary_hashes_match_base,true);
+    assert.equal(result.patch.validation.source_decoded_picture_hashes_match,true);
+    assert.equal(result.patch.validation.shared_aux_ranges,true);
+    assert.deepEqual((await probe(out)).streams.filter(s=>s.codec_type==='audio').map(s=>Number(s.sample_rate)),[44100,48000,48000]);
+   }
    assert.deepEqual((await packets(out,'v:0')).map(p=>p.pts_time),video.map(p=>p.pts_time));
    const after=(await probe(out)).streams[0];
    assert.equal(Number(after.start_time),0.0988);
