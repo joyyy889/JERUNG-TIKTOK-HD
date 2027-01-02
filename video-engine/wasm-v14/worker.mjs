@@ -19,7 +19,15 @@ self.onmessage=async ({data})=>{
       py.FS.writeFile('/engine/'+name,new Uint8Array(await r.arrayBuffer()));
     }
     py.FS.writeFile('/job/input.mp4',new Uint8Array(data.input));
-    py.registerJsModule('jerung_wasm_host',{run:createRun(core,py.FS)});
+    const command=createRun(core,py.FS);
+    // Verify that the isolated FFprobe transport still fails closed for
+    // invalid media before trusting a normal numeric return value.
+    py.FS.writeFile('/job/invalid.mp4',new Uint8Array([0,1,2,3]));
+    let rejected=false;
+    try{command(JSON.stringify(['ffprobe','-v','error','-show_format','-of','json','/job/invalid.mp4']))}
+    catch{rejected=true}finally{py.FS.unlink('/job/invalid.mp4')}
+    if(!rejected)throw Error('WASM FFprobe accepted an invalid media fixture');
+    py.registerJsModule('jerung_wasm_host',{run:command});
     const adapter=await fetch(new URL('./runtime.py',import.meta.url));
     if(!adapter.ok)throw Error('Missing WASM runtime adapter');
     py.runPython(await adapter.text());

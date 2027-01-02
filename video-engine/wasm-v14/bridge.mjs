@@ -49,7 +49,25 @@ export function createRun(core, pyFS) {
       for (const p of new Set(inputs)) core.FS.writeFile(p,bounded(pyFS.readFile(p)));
       core.setLogger(({type,message})=>{(type==='stdout'?messages:errors).push(message)});
       core.setTimeout(900000);
-      const rc = tool==='ffmpeg' ? core.exec(...args) : core.ffprobe(...args);
+      let rc;
+      if (tool==='ffmpeg') rc=core.exec(...args);
+      else {
+        // Investigate actual C entrypoint return instead of the wrapper's
+        // default -1 sentinel. No unknown exit is accepted as success.
+        const full=['./ffprobe',...args], argvPtr=core.stringsToPtr(full);
+        try {
+          const returned=core._ffprobe(full.length,argvPtr);
+          if(Number.isInteger(returned)&&core.ret>=0&&core.ret!==returned)throw Error('Inconsistent FFprobe exit status');
+          rc=Number.isInteger(returned) ? returned : core.ret;
+        }
+        catch(e){ if(Number.isInteger(core.ret)&&core.ret>=0&&String(e).includes('Aborted(native code called abort())'))rc=core.ret; else throw e; }
+        finally {
+          if(typeof core._free==='function'&&core.HEAPU32) {
+            for(let i=0;i<full.length;i++)core._free(core.HEAPU32[(argvPtr>>>2)+i]);
+            core._free(argvPtr);
+          }
+        }
+      }
       if (rc!==0) throw Error(tool+' WASM exit '+rc+': '+errors.join('\n').slice(-2500)+'; stdout='+messages.join('\n').slice(-500)+'; output exists='+!!(output&&core.FS.analyzePath(output).exists));
       if (version) return new TextEncoder().encode(messages.join('\n')+'\n');
       const result=bounded(core.FS.readFile(output));

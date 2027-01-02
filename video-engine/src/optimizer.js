@@ -560,9 +560,13 @@ export async function optimizeVideo(input, output, { method = 'jerung', resoluti
       const syncTolerance = copyAudio ? 0.0021 : 1024 / 48000 + 0.0021;
       const start = stream => Number(stream.start_time ?? 0);
       const end = stream => start(stream) + Number(stream.duration);
-      for (const clock of [start, end]) {
-        const drift = (clock(coreAudio) - clock(coreVideo)) - (clock(audio) - clock(source));
-        if (!Number.isFinite(drift) || Math.abs(drift) > syncTolerance) throw new Error('Transformed original A/V sync changed');
+      for (const [label, clock] of [['start', start], ['end', end]]) {
+        const originalOffset = clock(audio) - clock(source);
+        const coreOffset = clock(coreAudio) - clock(coreVideo);
+        const drift = coreOffset - originalOffset;
+        if (!Number.isFinite(drift) || Math.abs(drift) > syncTolerance) {
+          throw new Error(`Transformed original A/V sync changed at ${label}: original=${originalOffset}s, transformed=${coreOffset}s, drift=${drift}s, tolerance=${syncTolerance}s`);
+        }
       }
       const publishPath = path.join(tempDir, 'jerung-v14.mp4');
       const { patch, integrity, final } = await finalizeJerungV14(tempPath, publishPath, core);

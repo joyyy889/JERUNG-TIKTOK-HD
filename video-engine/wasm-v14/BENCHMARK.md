@@ -48,15 +48,21 @@ audio normalization.
 
 Local Chromium 143 (separate test-only browser), Pyodide 0.29.3 and pinned
 FFmpeg core 0.12.10. NumPy 2.2.5 loaded. Actual worker executed Python, parsed
-input MP4, and invoked WASM FFprobe. The first probe returned exit code -1
-even though its output file existed; no normal success status was available.
-The bridge **refused the result**. No candidate MP4 was returned.
+input MP4, and invoked WASM FFprobe. The initial wrapper returned -1 despite writing a probe file. A follow-up
+transport experiment checked the actual numeric C entrypoint return value,
+without accepting an unknown exit status. The pipeline then reached final
+AAC validation, where the WASM core rejected AUX1's SL+SR side-PCE layout
+(auto_aresample returned exit 1). The bridge **refused the result**. No
+candidate MP4 was returned.
 Diagnostic result: `BLOCKED_RUNTIME`; strict parity has not passed.
 Do not reinterpret the diagnostic test's successful completion as a passing
 parity result. The strict gate is `REQUIRE_WASM_PARITY=1`. No browser method,
 security header, website runtime, server upload route or production flag
-has been modified. A native FFmpeg/FFprobe WASM build with verifiable exit
-status and matching native encoding behavior must be validated before activation.
+has been modified. A compatible FFmpeg/FFprobe WASM build with matching native AAC/PCE
+decoding and encoding behavior must be validated before activation. The
+first GitHub CI pass also found that the installed FFmpeg 8.0.1 fails
+the existing strict A/V sync guard on resize of a V1.4 HDR output. Native
+regressions pass with the tested 7.1.6 build; the guard is not weakened.
 
 No iOS Photos or TikTok upload was performed during this integration. The
 owner's earlier standalone upload test is not a substitute for an integrated
